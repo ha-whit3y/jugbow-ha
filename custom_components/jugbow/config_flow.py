@@ -11,7 +11,7 @@ Three ways in:
    is a SUB-ENTRY of the transmitter. "Reconfigure" on a collar edits the same
    fields later.
 
-3. On the same page, "Learn from remote" (LearnSubentryFlow)
+3. On the same page, "Auto-add from remote" (LearnSubentryFlow)
    Listens for up to a minute while you press a button on the collar's
    remote, then fills in the remote ID and channel it heard and asks for a
    name and limits. It adds a normal COLLAR sub-entry and finishes with
@@ -145,7 +145,7 @@ def _add_collar_subentry(
 ) -> None:
     """Add a COLLAR sub-entry under `transmitter` from a name + limits form.
 
-    Used by "Learn from remote" and by Discovered, which both run in a flow
+    Used by "Auto-add from remote" and by Discovered, which both run in a flow
     that isn't itself a collar flow, so they add the sub-entry directly.
     Adding it reloads the transmitter, which creates the collar's entities.
     """
@@ -188,7 +188,7 @@ class JugbowConfigFlow(ConfigFlow, domain=DOMAIN):
     ) -> dict[str, type[ConfigSubentryFlow]]:
         """Each type gets its own button on the integration page.
 
-        "collar" -> "Add collar" (type it in), "learn" -> "Learn from remote"
+        "collar" -> "Add collar" (type it in), "learn" -> "Auto-add from remote"
         (press the remote). Both end up as collar sub-entries.
         """
         return {SUBENTRY_COLLAR: CollarSubentryFlow, SUBENTRY_LEARN: LearnSubentryFlow}
@@ -363,7 +363,7 @@ class CollarSubentryFlow(ConfigSubentryFlow):
 #  3. Learn a collar by pressing its remote
 # =============================================================================
 class LearnSubentryFlow(ConfigSubentryFlow):
-    """'Learn from remote' on the transmitter's integration page.
+    """'Auto-add from remote' on the transmitter's integration page.
 
     Steps:
       user           checks the transmitter is running and can hear remotes

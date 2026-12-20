@@ -162,7 +162,7 @@ async def test_reconfigure_collar(hass: HomeAssistant, esphome_entry, fw_calls) 
 
 
 async def test_learn_from_remote(hass: HomeAssistant, esphome_entry, fw_calls) -> None:
-    """'Learn from remote' waits for a press, then adds a collar sub-entry."""
+    """'Auto-add from remote' waits for a press, then adds a collar sub-entry."""
     entry = await _setup_transmitter(hass, esphome_entry, {"Rex": COLLAR_DATA})
     heard = "sensor.jugbow_transmitter_heard_packet"
 

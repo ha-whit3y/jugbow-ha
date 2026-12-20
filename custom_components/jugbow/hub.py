@@ -10,7 +10,7 @@ One Hub exists per transmitter config entry. It:
 * remembers each collar's three levels (the number entities keep it updated);
 * watches the firmware's "Heard packet" sensor and, when a remote it doesn't
   know yet is pressed nearby, offers that collar on the Integrations page;
-* lets the "Learn from remote" flow wait for the next remote press
+* lets the "Auto-add from remote" flow wait for the next remote press
   (async_wait_for_remote).
 
 Entities and services never call ESPHome directly; they all go through
@@ -130,7 +130,7 @@ class Hub:
         # The collar that was sent to most recently, for "Stop" with no target.
         self.last_collar_id: str | None = None
         self._unsub_heard = None
-        # "Learn from remote" flows currently listening. Each is a Future that
+        # "Auto-add from remote" flows currently listening. Each is a Future that
         # gets (remote_id, channel) from the next packet the firmware hears.
         self._remote_waiters: list[asyncio.Future[tuple[str, int]]] = []
 
@@ -283,7 +283,7 @@ class Hub:
         )
 
     # ------------------------------------------------------------------------
-    #  "Learn from remote": wait for the next press
+    #  "Auto-add from remote": wait for the next press
     # ------------------------------------------------------------------------
     @property
     def can_hear(self) -> bool:
@@ -336,7 +336,7 @@ class Hub:
         if len(remote_id) != 8 or any(c not in "0123456789ABCDEF" for c in remote_id):
             return
 
-        # A "Learn from remote" dialog is listening: give it this press (known
+        # A "Auto-add from remote" dialog is listening: give it this press (known
         # collar or not; the dialog says so) and skip the Discovered offer.
         if self._remote_waiters:
             for fut in self._remote_waiters:

@@ -1,6 +1,7 @@
 # Changelog
 
 ## 2.1.1 — 2026-12-20
+- The **Learn from remote** button is now called **Auto-add from remote**.
 - MIT license.
 - Manifest categories (Pets, DIY & makers › Boards & hardware).
 - Fixed hassfest translation warnings; CI actions moved off Node 20.

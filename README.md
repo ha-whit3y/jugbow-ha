@@ -30,7 +30,7 @@ This repository has three parts:
   and its own **safety limits** (allow shock, max shock level, longest hold).
   The limits are enforced by the integration before anything is sent; the
   firmware keeps only the protocol's own maximums as a last safety net.
-* **Adding a collar**: on the integration page, select **Learn from remote**
+* **Adding a collar**: on the integration page, select **Auto-add from remote**
   and press a button on the collar's remote near the transmitter; the remote
   ID and channel are filled in for you. (**Add collar** lets you type them
   instead, and a remote pressed near the transmitter at any other time shows
@@ -97,7 +97,7 @@ You build the transmitter yourself: about 15 minutes of soldering.
 2. Install **Jugbow Dog Collar Remote**, then restart Home Assistant.
 3. **Settings → Devices & services → Add integration → Jugbow Dog Collar Remote**, and
    pick the transmitter.
-4. Add collars: on the integration page select **Learn from remote** and
+4. Add collars: on the integration page select **Auto-add from remote** and
    press a button on the collar's remote, or use **Add collar** to type the
    remote ID and channel.
 

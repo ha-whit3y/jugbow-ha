@@ -4,7 +4,7 @@
     "step": {
       "user": {
         "title": "Add a Jugbow transmitter",
-        "description": "Pick the ESPHome device that has the CC1101 radio. You add collars afterwards, from this integration's page (Learn from remote, or Add collar).",
+        "description": "Pick the ESPHome device that has the CC1101 radio. You add collars afterwards, from this integration's page (Auto-add from remote, or Add collar).",
         "data": {
           "esphome_entry_id": "Transmitter"
         }
@@ -41,7 +41,7 @@
       "step": {
         "user": {
           "title": "Add a collar",
-          "description": "Type in the collar's remote ID and channel. Easier: close this and use **Learn from remote**, which fills them in when you press the collar's remote near the transmitter.",
+          "description": "Type in the collar's remote ID and channel. Easier: close this and use **Auto-add from remote**, which fills them in when you press the collar's remote near the transmitter.",
           "data": {
             "name": "Name",
             "remote_id": "Remote ID (8 hex digits)",
@@ -82,7 +82,7 @@
     },
     "learn": {
       "initiate_flow": {
-        "user": "Learn from remote"
+        "user": "Auto-add from remote"
       },
       "entry_type": "Learned remote",
       "step": {
