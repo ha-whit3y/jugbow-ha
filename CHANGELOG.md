@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.1.1 — 2026-12-20
+- MIT license.
+- Manifest categories (Pets, DIY & makers › Boards & hardware).
+- Fixed hassfest translation warnings; CI actions moved off Node 20.
+
 ## 2.1.0 — 2026-12-20
 - Renamed to **Jugbow Dog Collar Remote** (the domain stays `jugbow`, so
   existing installs and collars carry over).

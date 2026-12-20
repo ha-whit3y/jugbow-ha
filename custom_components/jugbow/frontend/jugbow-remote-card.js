@@ -31,7 +31,7 @@
  * No build step and no external libraries: plain Web Components.
  */
 
-const CARD_VERSION = "2.1.0";
+const CARD_VERSION = "2.1.1";
 
 // The three commands, in display order, with their look.
 const MODES = [

@@ -12,7 +12,7 @@ from typing import Final
 #  Identity
 # -----------------------------------------------------------------------------
 DOMAIN: Final = "jugbow"            # folder name, service prefix, entity platform
-VERSION: Final = "2.1.0"            # keep in step with manifest.json
+VERSION: Final = "2.1.1"            # keep in step with manifest.json
 
 # The one kind of sub-entry this integration has: a collar under a transmitter.
 SUBENTRY_COLLAR: Final = "collar"
