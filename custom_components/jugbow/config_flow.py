@@ -173,7 +173,13 @@ class JugbowConfigFlow(ConfigFlow, domain=DOMAIN):
                 data={CONF_ESPHOME_ENTRY: es_entry_id, CONF_NODE: node},
             )
 
-        ordered = sorted(candidates.items(), key=lambda kv: (not kv[1][2], kv[1][0].lower()))
+        # Order: devices that already run jugbow 2.0 firmware first, then ones
+        # with "jugbow" in their name (likely the transmitter, before its
+        # firmware update), then the rest alphabetically. The first is preselected.
+        ordered = sorted(
+            candidates.items(),
+            key=lambda kv: (not kv[1][2], "jugbow" not in f"{kv[1][0]} {kv[1][1]}".lower(), kv[1][0].lower()),
+        )
         options = [
             selector.SelectOptionDict(
                 value=eid,
