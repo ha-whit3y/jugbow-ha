@@ -1,0 +1,9 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+# ESPHome build output and local secrets
+esphome/.esphome/
+esphome/secrets.yaml
+esphome/test/build_test.cpp
+esphome/test/jugbow_test

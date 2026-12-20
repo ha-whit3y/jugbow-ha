@@ -1,0 +1,48 @@
+# Services the integration adds. `collar` is a collar DEVICE (each collar is
+# its own device under the transmitter). The card uses press + release so that
+# holding a button repeats like the real remote; automations can use them too.
+
+press:
+  fields:
+    collar:
+      required: true
+      selector:
+        device:
+          integration: jugbow
+    mode:
+      required: true
+      selector:
+        select:
+          options:
+            - beep
+            - vibrate
+            - shock
+          translation_key: mode
+    level:
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 99
+          mode: box
+    hold:
+      required: false
+      default: false
+      selector:
+        boolean:
+
+release:
+  fields:
+    collar:
+      required: true
+      selector:
+        device:
+          integration: jugbow
+
+stop:
+  fields:
+    collar:
+      required: true
+      selector:
+        device:
+          integration: jugbow

@@ -1,0 +1,94 @@
+// =============================================================================
+//  test_main.cpp.in — template for extract_and_test.py (jugbow-ha firmware v2.0.0)
+//  The @@ placeholders in the three functions below are replaced by the code
+//  blocks copied out of jugbow-transmitter.yaml, so the test runs EXACTLY the
+//  C++ that ships on the device.
+// =============================================================================
+#include <cctype>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+// Wrap each YAML block in a function so its local lambdas are in scope.
+static size_t yaml_build(uint32_t rid, uint8_t ch, uint8_t cnt, uint8_t mode, uint8_t lvl, uint8_t *out) {
+@@ENCODE@@
+  if (JB_TX_LEN != 120) return 0;               // the device's buffer is 120 bytes
+  return jb_build(rid, ch, cnt, mode, lvl, out);
+}
+static bool yaml_parse(const std::vector<uint8_t> &x, uint8_t *b) {
+@@DECODE@@
+  return jb_parse_packet(x, b);
+}
+static bool yaml_parse_id(const std::string &s, uint32_t &out) {
+@@PARSE_ID@@
+  return jb_parse_id(s, out);
+}
+
+int main(int argc, char **argv) {
+  std::ifstream in(argv[1]);
+  std::string line;
+  int total = 0, failed = 0;
+  while (std::getline(in, line)) {
+    if (line.empty()) continue;
+    total++;
+    std::string hex = line.substr(0, 28);       // expected 14 bytes
+    uint8_t exp[14];
+    for (int i = 0; i < 14; i++) exp[i] = (uint8_t) strtoul(hex.substr(i * 2, 2).c_str(), nullptr, 16);
+    uint32_t rid = ((uint32_t) exp[4] << 24) | (exp[5] << 16) | (exp[6] << 8) | exp[7];
+
+    // 1. TX: build the 120 bytes from the captured packet's fields.
+    uint8_t tx[120];
+    size_t n = yaml_build(rid, exp[8], exp[9], exp[10], exp[11], tx);
+    if (n != 120 || memcmp(tx + 106, exp, 14) != 0) { printf("FAIL build %s\n", hex.c_str()); failed++; continue; }
+
+    // 2. What actually goes on the air: the radio's own 24-byte preamble and
+    //    2 sync bytes (both 0xAA while transmitting), then our 120 bytes.
+    std::vector<uint8_t> air(26, 0xAA);
+    air.insert(air.end(), tx, tx + n);
+    std::vector<int> bits;
+    for (uint8_t b : air) for (int k = 7; k >= 0; k--) bits.push_back((b >> k) & 1);
+    //    a) exactly 1056 bits of 1010... (starting with 1) before the sync word,
+    //       like the real remote
+    int pre = 0;
+    while (pre < (int) bits.size() && bits[pre] == ((pre % 2) == 0 ? 1 : 0)) pre++;
+    // the alternation runs one bit into 0x3A (0011 1010) only if it starts "10";
+    // 0x3A starts with "00", so it stops exactly at the sync word
+    if (pre != 1056) { printf("FAIL preamble %d bits %s\n", pre, hex.c_str()); failed++; continue; }
+
+    // 3. RX (learn mode): the radio hunts for the 16-bit sync B2 59 in that
+    //    bit stream. Its FIRST match must be the real one, and the 10 bytes
+    //    after it must parse.
+    uint16_t win = 0;
+    int first = -1;
+    for (int i = 0; i < (int) bits.size(); i++) {
+      win = (uint16_t) ((win << 1) | bits[i]);
+      if (i >= 15 && win == 0xB259) { first = i + 1; break; }
+    }
+    if (first != (26 + 106 + 4) * 8) { printf("FAIL sync position %d %s\n", first, hex.c_str()); failed++; continue; }
+    std::vector<uint8_t> pkt(air.begin() + first / 8, air.begin() + first / 8 + 10);
+    uint8_t b[10];
+    if (!yaml_parse(pkt, b) || memcmp(b, exp + 4, 10) != 0) { printf("FAIL parse %s\n", hex.c_str()); failed++; continue; }
+
+    // 4. Any single-bit error must be rejected by the CRC.
+    for (int bit = 0; bit < 80; bit++) {
+      std::vector<uint8_t> bad = pkt;
+      bad[bit / 8] ^= (uint8_t) (0x80 >> (bit % 8));
+      if (yaml_parse(bad, b)) { printf("FAIL crc missed bit %d %s\n", bit, hex.c_str()); failed++; break; }
+    }
+  }
+
+  // 5. Remote-ID parsing.
+  uint32_t id;
+  bool ok = yaml_parse_id("1A2B3C4D", id) && id == 0x1A2B3C4D && yaml_parse_id(" 0x1a 2b 3c 4d", id) &&
+            id == 0x1A2B3C4D && yaml_parse_id("1A:2B:3C:4D", id) && !yaml_parse_id("1A2B3C4", id) &&
+            !yaml_parse_id("1A2B3C4Z", id) && !yaml_parse_id("", id);
+  if (!ok) { printf("FAIL parse_id\n"); failed++; }
+
+  printf("%d captured packets, %d failures\n", total, failed);
+  return failed ? 1 : 0;
+}
