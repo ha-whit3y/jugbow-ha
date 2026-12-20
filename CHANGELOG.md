@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.1.0 — 2026-12-20
+- Renamed to **Jugbow Dog Collar Remote** (the domain stays `jugbow`, so
+  existing installs and collars carry over).
+- **Learn from remote** button on the integration page, next to Add collar:
+  it listens for up to a minute while you press the collar's remote, then
+  fills in the remote ID and channel.
+- Icon and logo (light and dark), shipped in the integration's `brand/`
+  folder (Home Assistant 2026.3+).
+- Hardware guide: wiring diagram (`docs/wiring.png`), parts list and build
+  steps in the README.
+- GitHub Actions: HACS validation and hassfest.
+
 ## 2.0.0 — 2026-12-20
 First release as a Home Assistant integration.
 

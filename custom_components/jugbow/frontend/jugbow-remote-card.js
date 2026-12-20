@@ -1,5 +1,5 @@
 /*
- * jugbow-remote-card.js — the "Trainer remote" dashboard card for Jugbow Collars
+ * jugbow-remote-card.js — the "Trainer remote" dashboard card for Jugbow Dog Collar Remote
  * ------------------------------------------------------------------------------
  * Served by the jugbow integration itself (see __init__.py), so after
  * installing the integration you only add this to a dashboard:
@@ -31,7 +31,7 @@
  * No build step and no external libraries: plain Web Components.
  */
 
-const CARD_VERSION = "2.0.0";
+const CARD_VERSION = "2.1.0";
 
 // The three commands, in display order, with their look.
 const MODES = [
@@ -157,7 +157,7 @@ class JugbowRemoteCard extends HTMLElement {
         el(
           "p",
           "empty",
-          "No collars yet. Add one on Settings → Devices & services → Jugbow Collars, " +
+          "No collars yet. Add one on Settings → Devices & services → Jugbow Dog Collar Remote, " +
             "or press its remote near the transmitter."
         )
       );

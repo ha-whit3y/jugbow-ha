@@ -1,4 +1,6 @@
-# Jugbow Collars for Home Assistant
+<img src="https://raw.githubusercontent.com/ha-whit3y/jugbow-ha/main/custom_components/jugbow/brand/logo.png" alt="Dog Collar Remote" width="360">
+
+# Jugbow Dog Collar Remote for Home Assistant
 
 Control **Jugbow DT-612** dog-training collars (beep, vibrate, shock) from
 Home Assistant, through a small DIY 433 MHz transmitter: a Seeed XIAO
@@ -11,6 +13,7 @@ This repository has three parts:
 | Integration | `custom_components/jugbow/` | The transmitter is the integration; **each collar is its own entry** under it, with its own safety limits |
 | Card | `custom_components/jugbow/frontend/` | A remote-style dashboard card, installed automatically with the integration |
 | Firmware | `esphome/` | The ESPHome configuration for the transmitter |
+| Hardware | `docs/` | Wiring diagram for the transmitter ([below](#hardware)) |
 
 ## How it works
 
@@ -27,11 +30,51 @@ This repository has three parts:
   and its own **safety limits** (allow shock, max shock level, longest hold).
   The limits are enforced by the integration before anything is sent; the
   firmware keeps only the protocol's own maximums as a last safety net.
-* **Adding a collar**: press any button on its remote near the transmitter and
-  it shows up as *Discovered* on the Integrations page — or use **Add collar**
-  on the integration page and type the remote ID and channel.
+* **Adding a collar**: on the integration page, select **Learn from remote**
+  and press a button on the collar's remote near the transmitter; the remote
+  ID and channel are filled in for you. (**Add collar** lets you type them
+  instead, and a remote pressed near the transmitter at any other time shows
+  up as *Discovered* on the Integrations page.)
 * **Holding a button works like the real remote**: press = one packet, hold =
   keeps repeating until you let go (or until the collar's longest-hold limit).
+
+## Hardware
+
+You build the transmitter yourself: about 15 minutes of soldering.
+
+![Wiring diagram: XIAO ESP32-S3 to CC1101](https://raw.githubusercontent.com/ha-whit3y/jugbow-ha/main/docs/wiring.png)
+
+**Parts**
+
+| Part | Notes |
+|---|---|
+| Seeed Studio XIAO ESP32-S3 | Comes with a small WiFi antenna for its u.FL socket; use it |
+| CC1101 433 MHz module | Tested with the Ebyte E07-M1101D (8-pin, SMA). Other CC1101 boards work, but their pin order differs: wire by the names printed on the board |
+| 433 MHz antenna (SMA) | A coiled-whip antenna is noticeably better than a short stub |
+| 10 µF capacitor (marked 106) | Across the CC1101's VCC and GND. A 100 nF one beside it is a bonus |
+| 8 jumper wires | Keep them short |
+| USB-C 5 V power supply | Any phone charger |
+
+**Wiring**
+
+| Wire | XIAO pin | GPIO | CC1101 pin |
+|---|---|---|---|
+| black | GND | — | 1 GND |
+| red | 3V3 | — | 2 VCC (**3.3 V only**: 5 V destroys the CC1101) |
+| orange | D0 | GPIO1 | 3 GDO0 |
+| purple | D1 | GPIO2 | 4 CSN |
+| green | D8 | GPIO7 | 5 SCK |
+| blue | D10 | GPIO9 | 6 MOSI |
+| teal | D9 | GPIO8 | 7 MISO / GDO1 |
+| grey (optional) | D3 | GPIO4 | 8 GDO2, not used by the firmware |
+
+**Steps**
+
+1. Wire the two boards as above. Short wires (under 10 cm) keep the SPI bus reliable.
+2. Solder the 10 µF capacitor across the CC1101's VCC and GND pins, right at the module.
+3. Screw on the 433 MHz antenna before powering up (transmitting without an antenna can damage the radio), and plug the WiFi antenna into the XIAO.
+4. Flash the firmware and add the integration (next section).
+5. If the collar misses some commands, sweep **RF frequency trim** on the transmitter's device page (Configuration) while sending beeps, and keep the middle of the range where every beep lands. Cheap CC1101 modules are often 10–30 kHz off.
 
 ## Install
 
@@ -44,18 +87,19 @@ This repository has three parts:
    `encryption_key` (a 32-byte base64 API key), `ota_password` and
    `ap_password`.
 3. Install it, and add the device to Home Assistant (ESPHome integration).
-4. Wiring, the RF frequency trim and the protocol are described at the top of
-   the YAML.
+4. The protocol is described at the top of the YAML; wiring is
+   [above](#hardware).
 
 ### 2. Integration + card (HACS)
 
-1. HACS → ⋮ → **Custom repositories** → add this repository's URL, type
-   **Integration**.
-2. Install **Jugbow Collars**, then restart Home Assistant.
-3. **Settings → Devices & services → Add integration → Jugbow Collars**, and
+1. **Settings → Marketplace** (HACS on older Home Assistant) → ⋮ →
+   **Custom repositories** → add this repository's URL, type **Integration**.
+2. Install **Jugbow Dog Collar Remote**, then restart Home Assistant.
+3. **Settings → Devices & services → Add integration → Jugbow Dog Collar Remote**, and
    pick the transmitter.
-4. Add collars: press each collar's remote near the transmitter (they appear
-   as *Discovered*), or use **Add collar** on the integration page.
+4. Add collars: on the integration page select **Learn from remote** and
+   press a button on the collar's remote, or use **Add collar** to type the
+   remote ID and channel.
 
 ### 3. The card
 

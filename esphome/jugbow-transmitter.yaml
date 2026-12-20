@@ -4,7 +4,7 @@
 # =============================================================================
 #
 #  WHAT'S NEW IN 2.0.0
-#    This firmware is now driven by the "Jugbow Collars" Home Assistant
+#    This firmware is now driven by the "Jugbow Dog Collar Remote" Home Assistant
 #    integration (custom_components/jugbow in the same repo). The collar list,
 #    the per-collar safety limits and the dashboard card all live in Home
 #    Assistant now, so this device only transmits what it is told:

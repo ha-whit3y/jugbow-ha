@@ -1,4 +1,4 @@
-"""Constants for the Jugbow Collars integration.
+"""Constants for the Jugbow Dog Collar Remote integration.
 
 Everything that more than one file needs lives here, so a value (a command
 byte, a limit, a config key) is only ever written down once.
@@ -12,10 +12,16 @@ from typing import Final
 #  Identity
 # -----------------------------------------------------------------------------
 DOMAIN: Final = "jugbow"            # folder name, service prefix, entity platform
-VERSION: Final = "2.0.0"            # keep in step with manifest.json
+VERSION: Final = "2.1.0"            # keep in step with manifest.json
 
 # The one kind of sub-entry this integration has: a collar under a transmitter.
 SUBENTRY_COLLAR: Final = "collar"
+# A second sub-entry type, only so the integration page gets a
+# "Learn from remote" button next to "Add collar". Its flow never creates a
+# "learn" sub-entry: it adds a normal collar sub-entry and finishes.
+SUBENTRY_LEARN: Final = "learn"
+# How long "Learn from remote" listens for a press before giving up.
+LEARN_TIMEOUT: Final = 60
 
 # -----------------------------------------------------------------------------
 #  Transmitter (main config entry) data keys

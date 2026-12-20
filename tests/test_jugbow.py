@@ -159,3 +159,66 @@ async def test_reconfigure_collar(hass: HomeAssistant, esphome_entry, fw_calls) 
     await hass.async_block_till_done()
     assert entry.subentries[sid].data["max_shock"] == 45
     assert hass.states.get("number.rex_shock_level").attributes["max"] == 45
+
+
+async def test_learn_from_remote(hass: HomeAssistant, esphome_entry, fw_calls) -> None:
+    """'Learn from remote' waits for a press, then adds a collar sub-entry."""
+    entry = await _setup_transmitter(hass, esphome_entry, {"Rex": COLLAR_DATA})
+    heard = "sensor.jugbow_transmitter_heard_packet"
+
+    # Open the dialog: it shows the "listening" spinner.
+    result = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, "learn"), context={"source": SOURCE_USER}
+    )
+    assert result["type"] is FlowResultType.SHOW_PROGRESS
+    assert result["progress_action"] == "listen"
+
+    # A remote that is ALREADY a collar: the dialog says so, nothing added,
+    # and no Discovered card appears either.
+    hass.states.async_set(heard, "1A2B3C4D|1|beep|1|5")
+    await hass.async_block_till_done()
+    # (HA moves the flow on by itself once the listen task finishes.)
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"])
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_learned"
+
+    # Again, with a new remote: name + limits form, then a collar sub-entry.
+    result = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, "learn"), context={"source": SOURCE_USER}
+    )
+    hass.states.async_set(heard, "4C12A0E7|2|vibrate|3|9")
+    await hass.async_block_till_done()
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"])
+    assert result["type"] is FlowResultType.FORM and result["step_id"] == "found"
+    assert result["description_placeholders"] == {"remote_id": "4C12A0E7", "channel": "2"}
+    result = await hass.config_entries.subentries.async_configure(
+        result["flow_id"],
+        {"name": "Bella", "shock_enabled": False, "max_shock": 20, "max_hold": 5},
+    )
+    assert result["type"] is FlowResultType.ABORT and result["reason"] == "collar_added"
+    await hass.async_block_till_done()
+
+    entry = hass.config_entries.async_get_entry(entry.entry_id)
+    bella = next(s for s in entry.subentries.values() if s.title == "Bella")
+    assert bella.subentry_type == "collar"
+    assert dict(bella.data) == {
+        "remote_id": "4C12A0E7", "channel": 2, "shock_enabled": False, "max_shock": 20, "max_hold": 5.0,
+    }
+    # The press went to the dialog, not to a Discovered card.
+    assert not hass.config_entries.flow.async_progress_by_handler(DOMAIN)
+    assert hass.states.get("number.bella_beep_level") is not None
+
+
+async def test_learn_times_out(hass: HomeAssistant, esphome_entry, fw_calls, monkeypatch) -> None:
+    """Nothing pressed: 'Nothing heard', and Submit listens again."""
+    monkeypatch.setattr("custom_components.jugbow.config_flow.LEARN_TIMEOUT", 0.05)
+    entry = await _setup_transmitter(hass, esphome_entry, {})
+    result = await hass.config_entries.subentries.async_init(
+        (entry.entry_id, "learn"), context={"source": SOURCE_USER}
+    )
+    assert result["type"] is FlowResultType.SHOW_PROGRESS
+    await hass.async_block_till_done()
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"])
+    assert result["type"] is FlowResultType.FORM and result["step_id"] == "nothing_heard"
+    result = await hass.config_entries.subentries.async_configure(result["flow_id"], {})
+    assert result["type"] is FlowResultType.SHOW_PROGRESS

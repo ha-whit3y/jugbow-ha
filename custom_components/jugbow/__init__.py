@@ -1,4 +1,4 @@
-"""Jugbow Collars — control Jugbow DT-612 training collars from Home Assistant.
+"""Jugbow Dog Collar Remote — control Jugbow DT-612 training collars from Home Assistant.
 
 How the pieces fit:
 

@@ -9,7 +9,9 @@ One Hub exists per transmitter config entry. It:
   reaches the radio;
 * remembers each collar's three levels (the number entities keep it updated);
 * watches the firmware's "Heard packet" sensor and, when a remote it doesn't
-  know yet is pressed nearby, offers that collar on the Integrations page.
+  know yet is pressed nearby, offers that collar on the Integrations page;
+* lets the "Learn from remote" flow wait for the next remote press
+  (async_wait_for_remote).
 
 Entities and services never call ESPHome directly; they all go through
 Hub.async_press / async_release / async_stop, so the rules live in one place.
@@ -17,6 +19,7 @@ Hub.async_press / async_release / async_stop, so the rules live in one place.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from dataclasses import dataclass, field
 from typing import Any
@@ -127,6 +130,9 @@ class Hub:
         # The collar that was sent to most recently, for "Stop" with no target.
         self.last_collar_id: str | None = None
         self._unsub_heard = None
+        # "Learn from remote" flows currently listening. Each is a Future that
+        # gets (remote_id, channel) from the next packet the firmware hears.
+        self._remote_waiters: list[asyncio.Future[tuple[str, int]]] = []
 
     # ------------------------------------------------------------------------
     #  Lifecycle
@@ -277,6 +283,35 @@ class Hub:
         )
 
     # ------------------------------------------------------------------------
+    #  "Learn from remote": wait for the next press
+    # ------------------------------------------------------------------------
+    @property
+    def can_hear(self) -> bool:
+        """True if the firmware has a "Heard packet" sensor we are watching."""
+        return self._unsub_heard is not None
+
+    async def async_wait_for_remote(self, timeout: float) -> tuple[str, int] | None:
+        """Wait up to `timeout` seconds for any remote to be pressed nearby.
+
+        Returns (remote_id, channel) of the first packet heard, or None if
+        nothing was heard in time. While a flow is waiting, the automatic
+        "Discovered" offer is held back so the same press doesn't show up
+        twice (once in the dialog, once as a Discovered card).
+        """
+        fut: asyncio.Future[tuple[str, int]] = self.hass.loop.create_future()
+        self._remote_waiters.append(fut)
+        try:
+            async with asyncio.timeout(timeout):
+                return await fut
+        except TimeoutError:
+            return None
+        finally:
+            # Always unregister, whether it was answered, timed out or the
+            # dialog was closed (the task is cancelled then).
+            if fut in self._remote_waiters:
+                self._remote_waiters.remove(fut)
+
+    # ------------------------------------------------------------------------
     #  Learn mode -> "New collar found" on the Integrations page
     # ------------------------------------------------------------------------
     @callback
@@ -299,6 +334,14 @@ class Hub:
         except ValueError:
             return
         if len(remote_id) != 8 or any(c not in "0123456789ABCDEF" for c in remote_id):
+            return
+
+        # A "Learn from remote" dialog is listening: give it this press (known
+        # collar or not; the dialog says so) and skip the Discovered offer.
+        if self._remote_waiters:
+            for fut in self._remote_waiters:
+                if not fut.done():
+                    fut.set_result((remote_id, channel))
             return
 
         # Already a collar under ANY transmitter? Then nothing to offer.

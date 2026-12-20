@@ -4,8 +4,10 @@
     "step": {
       "user": {
         "title": "Add a Jugbow transmitter",
-        "description": "Pick the ESPHome device that has the CC1101 radio. You add collars afterwards, from this integration's page.",
-        "data": { "esphome_entry_id": "Transmitter" }
+        "description": "Pick the ESPHome device that has the CC1101 radio. You add collars afterwards, from this integration's page (Learn from remote, or Add collar).",
+        "data": {
+          "esphome_entry_id": "Transmitter"
+        }
       },
       "discovery_confirm": {
         "title": "New collar heard",
@@ -26,7 +28,7 @@
       "already_configured": "That is already set up.",
       "no_esphome_devices": "No ESPHome devices are set up yet. Add the transmitter in the ESPHome integration first.",
       "transmitter_gone": "The transmitter that heard this collar was removed.",
-      "collar_added": "{name} was added. It's under the transmitter on the Jugbow Collars integration page."
+      "collar_added": "{name} was added. It's under the transmitter on the Jugbow Dog Collar Remote integration page."
     }
   },
   "config_subentries": {
@@ -40,7 +42,7 @@
       "step": {
         "user": {
           "title": "Add a collar",
-          "description": "Tip: press any button on the collar's remote near the transmitter and it is offered automatically, with the ID and channel filled in.",
+          "description": "Type in the collar's remote ID and channel. Easier: close this and use **Learn from remote**, which fills them in when you press the collar's remote near the transmitter.",
           "data": {
             "name": "Name",
             "remote_id": "Remote ID (8 hex digits)",
@@ -78,27 +80,83 @@
       "abort": {
         "reconfigure_successful": "Collar updated."
       }
+    },
+    "learn": {
+      "title": "Learn from remote",
+      "initiate_flow": {
+        "user": "Learn from remote"
+      },
+      "entry_type": "Learned remote",
+      "step": {
+        "nothing_heard": {
+          "title": "Nothing heard",
+          "description": "No remote was heard in {seconds} seconds. Check the remote is on and close to the transmitter (a metre or two is plenty), then select **Submit** to listen again."
+        },
+        "found": {
+          "title": "Remote heard",
+          "description": "Heard remote **{remote_id}** on channel **{channel}**. Give this collar a name and its safety limits to add it.",
+          "data": {
+            "name": "Name",
+            "shock_enabled": "Allow shock",
+            "max_shock": "Max shock level (1–99)",
+            "max_hold": "Longest hold"
+          },
+          "data_description": {
+            "max_shock": "No shock above this level is ever sent to this collar.",
+            "max_hold": "A held button stops repeating after this long. 0 = no repeating."
+          }
+        }
+      },
+      "progress": {
+        "listen": "Listening on {transmitter}… Press and release any button on the collar's remote now, close to the transmitter (a short Beep is best). Gives up after {seconds} seconds."
+      },
+      "abort": {
+        "not_loaded": "The transmitter isn't running. Check its ESPHome device is online, then try again.",
+        "cannot_hear": "This transmitter has no \"Heard packet\" sensor, so it can't listen. Flash the jugbow 2.x firmware from this repository, then try again.",
+        "already_learned": "Remote {remote_id} channel {channel} is already set up as {name}.",
+        "collar_added": "{name} was added. It's under the transmitter on this page."
+      }
     }
   },
   "entity": {
     "number": {
-      "beep_level": { "name": "Beep level" },
-      "vibrate_level": { "name": "Vibrate level" },
-      "shock_level": { "name": "Shock level" }
+      "beep_level": {
+        "name": "Beep level"
+      },
+      "vibrate_level": {
+        "name": "Vibrate level"
+      },
+      "shock_level": {
+        "name": "Shock level"
+      }
     },
     "button": {
-      "beep": { "name": "Beep" },
-      "vibrate": { "name": "Vibrate" },
-      "shock": { "name": "Shock" },
-      "stop": { "name": "Stop" }
+      "beep": {
+        "name": "Beep"
+      },
+      "vibrate": {
+        "name": "Vibrate"
+      },
+      "shock": {
+        "name": "Shock"
+      },
+      "stop": {
+        "name": "Stop"
+      }
     },
     "sensor": {
-      "last_command": { "name": "Last command" }
+      "last_command": {
+        "name": "Last command"
+      }
     }
   },
   "selector": {
     "mode": {
-      "options": { "beep": "Beep", "vibrate": "Vibrate", "shock": "Shock" }
+      "options": {
+        "beep": "Beep",
+        "vibrate": "Vibrate",
+        "shock": "Shock"
+      }
     }
   },
   "services": {
@@ -106,21 +164,43 @@
       "name": "Press",
       "description": "Send a command to a collar now. With hold on, it keeps repeating (like holding the remote's button) until Release, or until the collar's longest-hold limit.",
       "fields": {
-        "collar": { "name": "Collar", "description": "The collar device." },
-        "mode": { "name": "Mode", "description": "Beep, vibrate or shock." },
-        "level": { "name": "Level", "description": "Leave empty to use the collar's dial. Always capped by the collar's limits." },
-        "hold": { "name": "Hold", "description": "Keep repeating until Release." }
+        "collar": {
+          "name": "Collar",
+          "description": "The collar device."
+        },
+        "mode": {
+          "name": "Mode",
+          "description": "Beep, vibrate or shock."
+        },
+        "level": {
+          "name": "Level",
+          "description": "Leave empty to use the collar's dial. Always capped by the collar's limits."
+        },
+        "hold": {
+          "name": "Hold",
+          "description": "Keep repeating until Release."
+        }
       }
     },
     "release": {
       "name": "Release",
       "description": "Stop repeating a held command (nothing else is sent).",
-      "fields": { "collar": { "name": "Collar", "description": "The collar device." } }
+      "fields": {
+        "collar": {
+          "name": "Collar",
+          "description": "The collar device."
+        }
+      }
     },
     "stop": {
       "name": "Stop",
       "description": "Interrupt the collar (sends Beep 1) and stop any repeat.",
-      "fields": { "collar": { "name": "Collar", "description": "The collar device." } }
+      "fields": {
+        "collar": {
+          "name": "Collar",
+          "description": "The collar device."
+        }
+      }
     }
   }
 }

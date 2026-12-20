@@ -2,7 +2,7 @@
 
 Three ways in:
 
-1. "Add integration → Jugbow Collars" (async_step_user)
+1. "Add integration → Jugbow Dog Collar Remote" (async_step_user)
    Pick which ESPHome device is the transmitter. That makes the TRANSMITTER
    config entry.
 
@@ -11,15 +11,24 @@ Three ways in:
    is a SUB-ENTRY of the transmitter. "Reconfigure" on a collar edits the same
    fields later.
 
-3. Discovered (async_step_integration_discovery)
-   When the transmitter hears a remote it doesn't know, hub.py starts this
-   flow. It shows up as "Discovered" on the Integrations page; confirming it
-   asks for a name and limits, then ADDS A COLLAR SUB-ENTRY to the transmitter
-   (it doesn't create a new config entry) and finishes with "Collar added".
+3. On the same page, "Learn from remote" (LearnSubentryFlow)
+   Listens for up to a minute while you press a button on the collar's
+   remote, then fills in the remote ID and channel it heard and asks for a
+   name and limits. It adds a normal COLLAR sub-entry and finishes with
+   "Collar added" (the "learn" type itself never gets entries; it exists so
+   the button appears next to "Add collar").
+
+4. Discovered (async_step_integration_discovery)
+   When the transmitter hears a remote it doesn't know (and no Learn dialog
+   is open), hub.py starts this flow. It shows up as "Discovered" on the
+   Integrations page; confirming it asks for a name and limits, then ADDS A
+   COLLAR SUB-ENTRY to the transmitter (it doesn't create a new config entry)
+   and finishes with "Collar added".
 """
 
 from __future__ import annotations
 
+import asyncio
 from types import MappingProxyType
 from typing import Any
 
@@ -52,9 +61,11 @@ from .const import (
     DOMAIN,
     FW_SEND,
     HOLD_LIMIT_CEILING,
+    LEARN_TIMEOUT,
     LEVEL_MAX,
     MODE_SHOCK,
     SUBENTRY_COLLAR,
+    SUBENTRY_LEARN,
 )
 
 # ESPHome stores the device's node name under this key in its config entry.
@@ -127,6 +138,38 @@ def _clean_limits(user_input: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+@callback
+def _add_collar_subentry(
+    hass: HomeAssistant, transmitter: ConfigEntry, remote_id: str, channel: int,
+    user_input: dict[str, Any],
+) -> None:
+    """Add a COLLAR sub-entry under `transmitter` from a name + limits form.
+
+    Used by "Learn from remote" and by Discovered, which both run in a flow
+    that isn't itself a collar flow, so they add the sub-entry directly.
+    Adding it reloads the transmitter, which creates the collar's entities.
+    """
+    hass.config_entries.async_add_subentry(
+        transmitter,
+        ConfigSubentry(
+            data=MappingProxyType(
+                {CONF_REMOTE_ID: remote_id, CONF_CHANNEL: channel, **_clean_limits(user_input)}
+            ),
+            subentry_type=SUBENTRY_COLLAR,
+            title=user_input[CONF_NAME].strip(),
+            unique_id=f"{remote_id}_{channel}",
+        ),
+    )
+
+
+def _name_and_limits_schema(channel: int) -> vol.Schema:
+    """Name (pre-filled "Collar <channel>") + the safety limits, defaults."""
+    return vol.Schema(
+        {vol.Required(CONF_NAME, default=f"Collar {channel}"): selector.TextSelector()}
+        | _limits_schema({})
+    )
+
+
 # =============================================================================
 #  The transmitter (main config entry) + discovered collars
 # =============================================================================
@@ -143,8 +186,12 @@ class JugbowConfigFlow(ConfigFlow, domain=DOMAIN):
     def async_get_supported_subentry_types(
         cls, config_entry: ConfigEntry
     ) -> dict[str, type[ConfigSubentryFlow]]:
-        """Collars are the one kind of sub-entry ("Add collar" button)."""
-        return {SUBENTRY_COLLAR: CollarSubentryFlow}
+        """Each type gets its own button on the integration page.
+
+        "collar" -> "Add collar" (type it in), "learn" -> "Learn from remote"
+        (press the remote). Both end up as collar sub-entries.
+        """
+        return {SUBENTRY_COLLAR: CollarSubentryFlow, SUBENTRY_LEARN: LearnSubentryFlow}
 
     # ---- 1. Add a transmitter ------------------------------------------------
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
@@ -200,7 +247,7 @@ class JugbowConfigFlow(ConfigFlow, domain=DOMAIN):
             ),
         )
 
-    # ---- 3. A collar heard by learn mode ---------------------------------
+    # ---- 4. A collar heard by the transmitter (Discovered) ---------------
     async def async_step_integration_discovery(
         self, discovery_info: dict[str, Any]
     ) -> ConfigFlowResult:
@@ -234,27 +281,14 @@ class JugbowConfigFlow(ConfigFlow, domain=DOMAIN):
             if collar_in_use(self.hass, remote_id, channel):
                 return self.async_abort(reason="already_configured")
             # Add it as a collar UNDER the transmitter; no new config entry.
-            self.hass.config_entries.async_add_subentry(
-                transmitter,
-                ConfigSubentry(
-                    data=MappingProxyType(
-                        {CONF_REMOTE_ID: remote_id, CONF_CHANNEL: channel, **_clean_limits(user_input)}
-                    ),
-                    subentry_type=SUBENTRY_COLLAR,
-                    title=user_input[CONF_NAME].strip(),
-                    unique_id=f"{remote_id}_{channel}",
-                ),
-            )
+            _add_collar_subentry(self.hass, transmitter, remote_id, channel, user_input)
             return self.async_abort(
                 reason="collar_added", description_placeholders={"name": user_input[CONF_NAME]}
             )
 
         return self.async_show_form(
             step_id="discovery_confirm",
-            data_schema=vol.Schema(
-                {vol.Required(CONF_NAME, default=f"Collar {channel}"): selector.TextSelector()}
-                | _limits_schema({})
-            ),
+            data_schema=_name_and_limits_schema(channel),
             description_placeholders={
                 "remote_id": remote_id,
                 "channel": str(channel),
@@ -322,4 +356,104 @@ class CollarSubentryFlow(ConfigSubentryFlow):
             step_id="reconfigure" if self.source == SOURCE_RECONFIGURE else "user",
             data_schema=vol.Schema(schema),
             errors=errors,
+        )
+
+
+# =============================================================================
+#  3. Learn a collar by pressing its remote
+# =============================================================================
+class LearnSubentryFlow(ConfigSubentryFlow):
+    """'Learn from remote' on the transmitter's integration page.
+
+    Steps:
+      user           checks the transmitter is running and can hear remotes
+      listen         spinner "Press a button on the remote now" (up to
+                     LEARN_TIMEOUT s), via a background task in the hub
+      nothing_heard  timed out: Submit listens again
+      found          heard one: name + limits -> adds a COLLAR sub-entry
+    """
+
+    def __init__(self) -> None:
+        self._listen_task: asyncio.Task[tuple[str, int] | None] | None = None
+        self._heard: tuple[str, int] | None = None
+
+    def _transmitter(self) -> ConfigEntry:
+        return self._get_entry()
+
+    async def async_step_user(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        """Make sure there is a running transmitter that can hear remotes."""
+        entry = self._transmitter()
+        if entry.state is not ConfigEntryState.LOADED:
+            return self.async_abort(reason="not_loaded")
+        if not entry.runtime_data.can_hear:
+            # Firmware without the "Heard packet" sensor (or ESPHome offline).
+            return self.async_abort(reason="cannot_hear")
+        return await self.async_step_listen()
+
+    async def async_step_listen(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        """Show a spinner while the hub waits for the next remote press.
+
+        HA calls this step again when the task finishes; then we move on.
+        """
+        entry = self._transmitter()
+        if self._listen_task is None:
+            if entry.state is not ConfigEntryState.LOADED:
+                return self.async_abort(reason="not_loaded")
+            self._listen_task = self.hass.async_create_task(
+                entry.runtime_data.async_wait_for_remote(LEARN_TIMEOUT),
+                "jugbow learn from remote",
+            )
+        if not self._listen_task.done():
+            return self.async_show_progress(
+                step_id="listen",
+                progress_action="listen",
+                progress_task=self._listen_task,
+                description_placeholders={
+                    "transmitter": entry.title,
+                    "seconds": str(LEARN_TIMEOUT),
+                },
+            )
+
+        # Finished: take the result and clear the task so a retry starts fresh.
+        heard = self._listen_task.result()
+        self._listen_task = None
+        if heard is None:
+            return self.async_show_progress_done(next_step_id="nothing_heard")
+        self._heard = heard
+        return self.async_show_progress_done(next_step_id="found")
+
+    async def async_step_nothing_heard(
+        self, user_input: dict[str, Any] | None = None
+    ) -> SubentryFlowResult:
+        """Nothing heard in time. Submit = listen again."""
+        if user_input is not None:
+            return await self.async_step_listen()
+        return self.async_show_form(
+            step_id="nothing_heard",
+            data_schema=vol.Schema({}),
+            description_placeholders={"seconds": str(LEARN_TIMEOUT)},
+        )
+
+    async def async_step_found(self, user_input: dict[str, Any] | None = None) -> SubentryFlowResult:
+        """Heard a remote: name it, set limits, add it as a collar."""
+        assert self._heard is not None
+        remote_id, channel = self._heard
+        placeholders = {"remote_id": remote_id, "channel": str(channel)}
+
+        existing = collar_in_use(self.hass, remote_id, channel)
+        if existing:
+            return self.async_abort(
+                reason="already_learned", description_placeholders={**placeholders, "name": existing}
+            )
+
+        if user_input is not None:
+            _add_collar_subentry(self.hass, self._transmitter(), remote_id, channel, user_input)
+            return self.async_abort(
+                reason="collar_added", description_placeholders={"name": user_input[CONF_NAME]}
+            )
+
+        return self.async_show_form(
+            step_id="found",
+            data_schema=_name_and_limits_schema(channel),
+            description_placeholders=placeholders,
         )
