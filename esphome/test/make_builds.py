@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # =============================================================================
-#  make_builds.py — dog-collar-remote firmware v3.4.0
+#  make_builds.py — dog-collar-remote firmware v3.5.0
 #  Writes one test build per radio, build-<radio>.yaml, from the real device
 #  file (esphome/collar-transmitter.yaml) with its GitHub package swapped for
 #  the local files in this checkout, plus a secrets.yaml with throwaway

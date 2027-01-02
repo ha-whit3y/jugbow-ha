@@ -84,3 +84,23 @@ stop:
             integration: dog_collar_remote
             domain: sensor
             device_class: enum
+
+pair:
+  fields:
+    collar:
+      required: true
+      selector:
+        device:
+          integration: dog_collar_remote
+          entity:
+            integration: dog_collar_remote
+            domain: button
+    transmitter:
+      required: false
+      selector:
+        device:
+          integration: dog_collar_remote
+          entity:
+            integration: dog_collar_remote
+            domain: sensor
+            device_class: enum

@@ -216,6 +216,35 @@ and typing one. That only sets the level; the round button sends it.
 The gear shows the settings of the collar, its virtual transmitter and the
 physical transmitter, with a link to each one's page.
 
+## Programming collars
+
+A collar in pairing mode takes over the remote ID and channel of the next
+command it hears. So Home Assistant can program it, also to an ID that no real
+remote has.
+
+* **A new collar by hand**: **Add**, then **Collar: fill in by hand**. Choose a
+  virtual transmitter or **New** (leave the ID empty to make one up) and a
+  channel. Then it offers to program a physical collar.
+* **A collar you already have**: **Add**, then **Pair**. Keep its settings (for a
+  replacement collar), or give it another virtual transmitter or channel. Home
+  Assistant switches over only after you confirm that the collar vibrated.
+* **From the card**: the gear, then **Pair this collar**. This uses the
+  collar's current settings.
+
+Each shows an animation and the steps for that model, and a **Pair** button, which sends Vibrate
+for a few seconds. The collar vibrates when it has taken the new settings.
+
+| Collar | Pairing mode |
+|---|---|
+| DT-61(2/3) | Hold the power button 3 seconds (off), then 6 seconds, until the green light blinks quickly. If it won't, plug in the charger first |
+| SLOPEHILL 880 | Press the power button once (on), then hold the power button 2-3 seconds, until it beeps and flashes quickly |
+| BLACKDOG OT9 | Turn it on (hold 2 seconds), then press the power button 3 times: a beep and a solid green light |
+
+Channels up to 15 can be chosen. Above what the remote has (3, or 2 for the
+OT9) they are **not tested**: a collar may not accept them. Programming the
+DT-61(2/3) and OT9 from Home Assistant isn't tested yet either. Expect a collar
+to stop listening to its old remote.
+
 ## Entities
 
 Each **collar** is a device, listed under its virtual transmitter. It has these
@@ -226,7 +255,7 @@ entities (only for the commands its model has):
 | `number.<collar>_beep_level` / `_vibrate_level` / `_shock_level` | The dials (remembered across restarts; shock tops out at the collar's limit) |
 | `button.<collar>_beep` / `_vibrate` / `_light` / `_shock` | Send once at the dial's level |
 | `button.<collar>_stop` | Interrupt the collar (sends a short beep) |
-| `button.<collar>_pair_collar` | Program a collar that is in pairing mode (SLOPEHILL 880) |
+| `button.<collar>_pair_collar` | Program a collar that is in pairing mode, see [Programming collars](#programming-collars) |
 | `sensor.<collar>_last_command` | Last command sent, or `NOT SENT: ...` if the radio couldn't; its attributes feed the card |
 | `switch.<collar>_allow_shock` | Off = no shock is ever sent to this collar |
 | `number.<collar>_max_shock` | No shock above this level is ever sent to this collar |
@@ -248,6 +277,7 @@ the card's "Send through" menu. Its model line shows the radio, e.g.
 | `dog_collar_remote.press` | `collar` (device), `mode` (beep/vibrate/light/shock), `level` (optional), `hold`, `transmitter` (optional device) | Send now; with `hold: true` keep repeating until `dog_collar_remote.release` |
 | `dog_collar_remote.release` | `collar`, `transmitter` (optional) | Stop repeating |
 | `dog_collar_remote.stop` | `collar`, `transmitter` (optional) | Interrupt the collar |
+| `dog_collar_remote.pair` | `collar`, `transmitter` (optional) | Send Vibrate for a few seconds, to program a collar that is in pairing mode |
 
 Which transmitter sends when you leave `transmitter` out: **press** uses the
 first one that is online, by name; **release** goes to the one this collar was last

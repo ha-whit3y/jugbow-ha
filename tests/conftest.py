@@ -8,6 +8,8 @@ through which transmitter.
 
 from __future__ import annotations
 
+from unittest.mock import patch
+
 import pytest
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant, ServiceCall
@@ -66,6 +68,13 @@ def fake_esphome_entry(hass: HomeAssistant, title: str, device_name: str, mac: s
         suggested_object_id=f"{node}_last_sent",
     )
     return entry
+
+
+@pytest.fixture(autouse=True)
+def _no_pair_wait():
+    """Pairing waits a second for the firmware's answer; not in tests."""
+    with patch("custom_components.dog_collar_remote.hub.PAIR_CHECK_SECONDS", 0):
+        yield
 
 
 @pytest.fixture

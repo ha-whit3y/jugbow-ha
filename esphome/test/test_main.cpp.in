@@ -1,5 +1,5 @@
 // =============================================================================
-//  test_main.cpp.in — template for extract_and_test.py (dog-collar-remote firmware v3.4.0)
+//  test_main.cpp.in — template for extract_and_test.py (dog-collar-remote firmware v3.5.0)
 //  The @@ placeholders in the functions below are replaced by the code blocks
 //  copied out of esphome/dog-collar-remote/core.yaml and radio-cc1101.yaml, so the test
 //  runs EXACTLY the C++ that ships on the device.

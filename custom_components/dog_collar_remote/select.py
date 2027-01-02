@@ -11,6 +11,7 @@ from . import DogCollarRemoteConfigEntry
 from .const import CONF_CHANNEL
 from .entity import CollarEntity
 from .hub import Collar, Hub
+from .models import MAX_CHANNEL
 
 
 async def async_setup_entry(
@@ -23,7 +24,7 @@ async def async_setup_entry(
 
 
 class ChannelSelect(CollarEntity, SelectEntity):
-    """Changes what Home Assistant sends, not the collar: that keeps the channel it was paired on."""
+    """Changes what Home Assistant sends, not the collar: pair that again afterwards."""
 
     role = CONF_CHANNEL
     id_platform = "select"
@@ -33,9 +34,9 @@ class ChannelSelect(CollarEntity, SelectEntity):
 
     def __init__(self, hub: Hub, collar: Collar) -> None:
         super().__init__(hub, collar)
-        # (A channel beyond the model's range can come from an older version.)
-        top = max(collar.remote.model.channels, collar.channel)
-        self._attr_options = [str(c) for c in range(1, top + 1)]
+        # More than the handheld remote has: a collar can be programmed to those
+        # from Home Assistant ("Pair collar").
+        self._attr_options = [str(c) for c in range(1, MAX_CHANNEL + 1)]
 
     @property
     def current_option(self) -> str:

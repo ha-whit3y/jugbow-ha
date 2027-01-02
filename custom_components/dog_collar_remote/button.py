@@ -28,8 +28,7 @@ async def async_setup_entry(
     for collar in hub.collars.values():
         buttons: list[ButtonEntity] = [SendButton(hub, collar, mode) for mode in collar.modes]
         buttons.append(StopButton(hub, collar))
-        if collar.remote.model.can_pair:
-            buttons.append(PairButton(hub, collar))
+        buttons.append(PairButton(hub, collar))
         async_add_entities(buttons)
 
 
@@ -70,9 +69,10 @@ class StopButton(CollarEntity, ButtonEntity):
 class PairButton(CollarEntity, ButtonEntity):
     """Program a real collar to this virtual transmitter and channel.
 
-    Put the collar in pairing mode first (hold its power button until the light
-    flashes quickly), then press this within 10 seconds. It sends a few seconds
-    of beeps; the collar takes the remote ID and channel from them.
+    Put the collar in pairing mode first, then press this. It sends a few
+    seconds of Vibrate; the collar takes the remote ID and channel from it. The
+    steps for each model are in models.py; the card and the integration's Add
+    menu show them, which is easier than this button.
     """
 
     role = "pair"

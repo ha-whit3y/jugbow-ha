@@ -10,14 +10,16 @@
         "menu_options": {
           "learn": "Collar: auto-add by pressing its remote",
           "collar": "Collar: fill in by hand",
+          "pair": "Pair: program a physical collar",
           "remote": "Virtual transmitter (the remote to reproduce)",
           "transmitter": "Physical transmitter (an ESP32)"
         },
         "menu_option_descriptions": {
           "learn": "The easy way. Adds its virtual transmitter too, if that remote is new.",
-          "collar": "On a virtual transmitter you already have.",
-          "remote": "Choose the model and type its remote ID, or make a new remote to pair collars to.",
-          "transmitter": "An ESPHome device with the Dog Collar Remote firmware."
+          "collar": "With any remote ID and channel. You can program a physical collar to it right after.",
+          "remote": "Choose the model and type its remote ID, or leave the ID empty to make a new one.",
+          "transmitter": "An ESPHome device with the Dog Collar Remote firmware.",
+          "pair": "Program (or reprogram) a collar you already have here. Shows the steps for its model."
         }
       },
       "transmitter": {
@@ -29,7 +31,7 @@
       },
       "remote": {
         "title": "Add a virtual transmitter",
-        "description": "The handheld remote to reproduce. Easier: close this, select **Add** again and choose auto-add, which fills this in when you press the remote.\n\nFor SLOPEHILL 880 collars you can also leave the remote ID empty. That makes a new remote that exists only in Home Assistant; then add a collar and use its **Pair collar** button.",
+        "description": "The handheld remote to reproduce. Easier: close this, select **Add** again and choose auto-add, which fills this in when you press the remote.\n\nLeave the remote ID empty to make a new remote that exists only in Home Assistant. Collars can then be programmed to it.",
         "data": {
           "model": "Model",
           "remote_id": "Remote ID",
@@ -37,25 +39,28 @@
         },
         "data_description": {
           "model": "What the remote is sold as. The same remote is sold under several brands.",
-          "remote_id": "DT-61: 8 hex digits, e.g. 1A2B3C4D. SLOPEHILL 880: 4, e.g. 1A2B. BLACKDOG OT9: 10. Shown as \"Last heard remote ID\" on the physical transmitter.",
+          "remote_id": "Empty = make one up. DT-61: 8 hex digits, e.g. 1A2B3C4D. SLOPEHILL 880: 4, e.g. 1A2B. BLACKDOG OT9: 10. A real remote's ID is shown as \"Last heard remote ID\" on the physical transmitter.",
           "name": "Empty = the model's name."
         }
       },
       "collar": {
         "title": "Add a collar",
-        "description": "Choose the virtual transmitter this collar belongs to, and its channel. Easier: close this, select **Add** again and choose auto-add, which fills them in when you press the collar's remote.",
+        "description": "For a collar with a remote, auto-add is easier: close this, select **Add** again and choose it.\n\nBy hand, you can use any remote ID and channel, and then program a physical collar to them.",
         "data": {
           "name": "Name",
           "remote": "Virtual transmitter",
           "channel": "Channel",
           "shock_enabled": "Allow shock",
           "max_shock": "Max shock level (1–99)",
-          "max_hold": "Longest hold"
+          "max_hold": "Longest hold",
+          "remote_id": "New remote ID (optional)"
         },
         "data_description": {
-          "remote": "The remote this collar belongs to.",
+          "remote": "The remote this collar belongs to, or **New** to make one.",
           "max_shock": "No shock above this level is ever sent to this collar.",
-          "max_hold": "A held button stops repeating after this long. 0 = no repeating."
+          "max_hold": "A held button stops repeating after this long. 0 = no repeating.",
+          "remote_id": "Only for a new virtual transmitter. Empty = make one up. DT-61: 8 digits 0-9 and A-F, SLOPEHILL 880: 4, BLACKDOG OT9: 10.",
+          "channel": "A DT-61 or SLOPEHILL 880 remote has channels 1 to 3, a BLACKDOG OT9 has 1 and 2. Higher ones work only from Home Assistant, and only if the collar accepts them: that isn't tested."
         }
       },
       "nothing_heard": {
@@ -93,13 +98,61 @@
       "move_over": {
         "title": "Move your setup over",
         "description": "This integration used to be called Jugbow Dog Collar Remote. Your existing setup will be moved to the new one:\n\n- Physical transmitters (ESP32): {transmitters}\n- Virtual transmitters (the remote being reproduced): {remotes}\n- Collars: {collars}\n\nNames, channels and safety limits stay the same. The old entry is then removed. Automations that use jugbow actions need the new name, e.g. dog_collar_remote.press."
+      },
+      "collar_added": {
+        "title": "{name} was added",
+        "description": "It uses remote ID **{remote_id}**, channel **{channel}**.\n\nIf a physical collar is already programmed to these, you're done. If not, you can program one now.",
+        "menu_options": {
+          "pair_send": "Program a physical collar now",
+          "collar_done": "Not now"
+        }
+      },
+      "pair": {
+        "title": "Program a collar",
+        "description": "Choose the collar. Nothing is sent yet.",
+        "data": {
+          "collar": "Collar"
+        }
+      },
+      "pair_target": {
+        "title": "Program {name} to what?",
+        "description": "These are its current settings. Keep them to pair the same or a replacement collar again, or change them.\n\nAfter programming a collar to another ID or channel, expect its old remote to stop working with it.",
+        "data": {
+          "remote": "Virtual transmitter",
+          "remote_id": "New remote ID (optional)",
+          "channel": "Channel"
+        },
+        "data_description": {
+          "remote": "Only those of the same model can be used.",
+          "remote_id": "Only for a new virtual transmitter. Empty = make one up. DT-61: 8 digits 0-9 and A-F, SLOPEHILL 880: 4, BLACKDOG OT9: 10.",
+          "channel": "A DT-61 or SLOPEHILL 880 remote has channels 1 to 3, a BLACKDOG OT9 has 1 and 2. Higher ones work only from Home Assistant, and only if the collar accepts them: that isn't tested."
+        }
+      },
+      "pair_send": {
+        "title": "Pair {name}",
+        "description": "Programs a {model} collar to remote ID **{remote_id}**, channel **{channel}**.\n\n{picture}\n\n{steps}\n{last_step}. Select **Pair** below. **The collar vibrates** when it has taken the new settings.\n\n{tip}",
+        "data": {
+          "transmitter": "Send through"
+        },
+        "submit": "Pair"
+      },
+      "pair_result": {
+        "title": "Did the collar vibrate?",
+        "description": "Vibrate was sent for a few seconds.\n\nIf nothing happened: {tip} Keep the collar within a few metres of the transmitter. If it still doesn't work with a made-up ID or a channel above {max}, try the ID of a real remote and channel 1.",
+        "menu_options": {
+          "pair_done": "Yes, it vibrated",
+          "pair_send": "No, show the steps again",
+          "pair_stop": "Stop"
+        }
       }
     },
     "error": {
-      "invalid_remote_id": "This model's remote ID has a different length, or contains something other than 0-9 and A-F. (DT-61: 8 digits. SLOPEHILL 880: 4 digits, or empty for a new one. BLACKDOG OT9: 10 digits.)",
+      "invalid_remote_id": "This remote ID has the wrong length for the model, or contains something other than 0-9 and A-F. (DT-61: 8 digits. SLOPEHILL 880: 4. BLACKDOG OT9: 10. Not all 0 or all F.) Leave it empty to make one up.",
       "remote_in_use": "There is already a virtual transmitter with this model and remote ID.",
       "collar_in_use": "Another collar is already on this channel of that virtual transmitter.",
-      "no_such_channel": "That remote doesn't have this channel. (DT-61 and SLOPEHILL 880: 1-3. BLACKDOG OT9: 1-2.)"
+      "remote_gone": "That virtual transmitter no longer exists.",
+      "id_only_for_new": "To use this ID, choose New above. To use the virtual transmitter you chose, leave this empty.",
+      "not_sent": "It couldn't be sent. {problem}"
     },
     "progress": {
       "listen": "Listening on {transmitter}… Press and release any button on the collar's remote now, close to the transmitter (a short Beep is best). Gives up after {seconds} seconds."
@@ -112,7 +165,12 @@
       "cannot_hear": "None of your physical transmitters can listen right now. Check that one is added, online and running the Dog Collar Remote firmware, then try again.",
       "no_esphome_devices": "No ESPHome device is online. Add the transmitter in the ESPHome integration first, or check that it has power.",
       "no_more_esphome": "There is no other ESPHome device online. Set the new transmitter up in the ESPHome integration first, or check that it has power.",
-      "no_remotes": "Add a virtual transmitter first, or auto-add the collar by pressing its remote, which adds both."
+      "paired": "Done. {name} now uses remote ID {remote_id}, channel {channel}.",
+      "not_paired": "Nothing was changed: {name} keeps its settings here. If the collar did vibrate, it now listens to remote ID {remote_id}, channel {channel}, so pair it again to use it.",
+      "added_not_paired": "{name} was added with remote ID {remote_id}, channel {channel}, but no collar was programmed. You can do that later: Add, then Pair.",
+      "no_collars": "Add a collar first.",
+      "collar_gone": "That collar no longer exists.",
+      "channel_taken": "Another collar was put on that channel in the meantime. Nothing was changed."
     }
   },
   "entity": {
@@ -235,6 +293,20 @@
     "stop": {
       "name": "Stop",
       "description": "Interrupt the collar (sends a short beep) and stop any repeat.",
+      "fields": {
+        "collar": {
+          "name": "Collar",
+          "description": "The collar device."
+        },
+        "transmitter": {
+          "name": "Physical transmitter",
+          "description": "Which physical transmitter sends. Leave empty to use the one this collar was last sent through (press: the first transmitter)."
+        }
+      }
+    },
+    "pair": {
+      "name": "Pair",
+      "description": "Program a physical collar that is in pairing mode to this collar's remote ID and channel. Sends Vibrate for a few seconds; the collar vibrates when it worked.",
       "fields": {
         "collar": {
           "name": "Collar",

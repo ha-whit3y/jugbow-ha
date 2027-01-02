@@ -1,5 +1,5 @@
 # =============================================================================
-#  esphome/dog-collar-remote/radio-sx127x.yaml — dog-collar-remote firmware v3.4.0
+#  esphome/dog-collar-remote/radio-sx127x.yaml — dog-collar-remote firmware v3.5.0
 #  Radio package: Semtech SX1276 / SX1277 / SX1278 in FSK mode
 #  (e.g. Ai-Thinker Ra-01 / Ra-02, HopeRF RFM95 / RFM96 / RFM98 — use a
 #  433 MHz version: Ra-02 and RFM96/98 are; Ra-01 is too).

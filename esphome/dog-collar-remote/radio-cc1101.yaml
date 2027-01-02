@@ -1,5 +1,5 @@
 # =============================================================================
-#  esphome/dog-collar-remote/radio-cc1101.yaml — dog-collar-remote firmware v3.4.0
+#  esphome/dog-collar-remote/radio-cc1101.yaml — dog-collar-remote firmware v3.5.0
 #  Radio package: Texas Instruments CC1101, 433 MHz (e.g. Ebyte E07-M1101D).
 #  Tested with the collars (Dec 2026): 5 of 5 beeps after the frequency trim.
 #

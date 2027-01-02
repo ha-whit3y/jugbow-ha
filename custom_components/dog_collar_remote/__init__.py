@@ -56,6 +56,8 @@ from .const import (
     KIND_REMOTES,
     KIND_TRANSMITTERS,
     MODES,
+    STATIC_URL,
+    SERVICE_PAIR,
     SERVICE_PRESS,
     SERVICE_RELEASE,
     SERVICE_STOP,
@@ -84,7 +86,7 @@ type DogCollarRemoteConfigEntry = ConfigEntry[Hub]
 
 # Where the card's JavaScript is served from. The ?v= suffix changes with each
 # release so browsers fetch the new card instead of a cached old one.
-CARD_URL_BASE = f"/{DOMAIN}_static"
+CARD_URL_BASE = STATIC_URL
 CARD_FILE = "dog-collar-remote-card.js"
 CARD_URL = f"{CARD_URL_BASE}/{CARD_FILE}?v={VERSION}"
 
@@ -156,7 +158,14 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
     hass.services.async_register(DOMAIN, SERVICE_PRESS, _press, schema=_PRESS_SCHEMA)
     hass.services.async_register(DOMAIN, SERVICE_RELEASE, _release, schema=_COLLAR_ONLY)
+    async def _pair(call: ServiceCall) -> None:
+        hub, item_id = _resolve_collar(hass, call.data[ATTR_COLLAR])
+        await hub.async_pair(
+            item_id, _resolve_transmitter(hub, call.data.get(ATTR_TRANSMITTER))
+        )
+
     hass.services.async_register(DOMAIN, SERVICE_STOP, _stop, schema=_COLLAR_ONLY)
+    hass.services.async_register(DOMAIN, SERVICE_PAIR, _pair, schema=_COLLAR_ONLY)
     return True
 
 
@@ -267,7 +276,19 @@ def _make_remote_devices(hass: HomeAssistant, entry: ConfigEntry, hub: Hub) -> N
         )
         remote.device_id = device.id
         remote.name = device.name_by_user or remote.name
+    existing = {
+        next(iter(d.identifiers)): d
+        for d in dr.async_child_entries_for_config_entry(dev_reg, entry.entry_id)
+        if d.identifiers
+    }
     for collar in hub.collars.values():
+        # Programmed to another virtual transmitter? HA can't move a child device
+        # to another parent, so it is made again. HA gives it its old ID, name
+        # and area back, and its entities theirs; labels are put back here.
+        old = existing.get((DOMAIN, collar.item_id))
+        moved = old is not None and old.parent_device_id != collar.remote.device_id
+        if moved:
+            dev_reg.async_remove_device(old.id)
         # An existing full device (3.0) is turned into a child, keeping its ID.
         child = dev_reg.async_get_or_create_child(
             config_entry_id=entry.entry_id,
@@ -275,6 +296,11 @@ def _make_remote_devices(hass: HomeAssistant, entry: ConfigEntry, hub: Hub) -> N
             name=collar.name,
             parent_device_id=collar.remote.device_id,
         )
+        if moved:
+            dev_reg.async_update_child_device(
+                child.id, area_id=old.area_id, name_by_user=old.name_by_user, labels=old.labels
+            )
+            child = dev_reg.async_get(child.id)
         collar.device_id = child.id
         collar.name = child.name_by_user or collar.name
 

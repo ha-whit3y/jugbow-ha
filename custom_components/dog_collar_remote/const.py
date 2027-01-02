@@ -12,7 +12,10 @@ from typing import Final
 #  Identity
 # -----------------------------------------------------------------------------
 DOMAIN: Final = "dog_collar_remote" # folder name, service prefix, entity platform
-VERSION: Final = "3.2.0"            # keep in step with manifest.json
+VERSION: Final = "3.3.0"            # keep in step with manifest.json
+
+# Where Home Assistant serves the files in frontend/ (card, pairing animations).
+STATIC_URL = f"/{DOMAIN}_static"
 
 # The integration has up to two config entries, which Home Assistant shows as two
 # groups on the integration page:
@@ -105,7 +108,8 @@ HOLD_LIMIT_CEILING: Final = 30.0
 # -----------------------------------------------------------------------------
 SERVICE_PRESS: Final = "press"      # button down: send now, keep repeating if held
 SERVICE_RELEASE: Final = "release"  # button up: stop repeating
-SERVICE_STOP: Final = "stop"        # interrupt the collar (sends Beep 1)
+SERVICE_STOP: Final = "stop"
+SERVICE_PAIR: Final = "pair"        # interrupt the collar (sends Beep 1)
 
 ATTR_COLLAR: Final = "collar"       # device ID of a collar (what the card sends)
 # Device ID of the PHYSICAL transmitter to send through (optional; the card's
@@ -123,8 +127,9 @@ FW_RELEASE: Final = "release"
 FW_STOP: Final = "stop"
 FW_TRANSMIT: Final = "transmit"     # firmware 3.3+: protocols other than the DT-61's
 
-# "Pair collar" sends beeps for this long (seconds) for the collar to learn from.
-PAIR_SECONDS: Final = 4.0
+# After sending a pairing command: how long to wait for the firmware to say
+# that it didn't go out, seconds.
+PAIR_CHECK_SECONDS: Final = 1.0
 
 # Event fired on the HA bus each time a collar command goes out, so the card and
 # automations can show "last sent".

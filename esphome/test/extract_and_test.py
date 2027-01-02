@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # =============================================================================
-#  extract_and_test.py — dog-collar-remote firmware v3.4.0
+#  extract_and_test.py — dog-collar-remote firmware v3.5.0
 #  Tests the protocol C++ EXACTLY as it ships in esphome/dog-collar-remote/core.yaml
 #  (encode, decode, remote-ID parsing) and radio-cc1101.yaml (its frame).
 #

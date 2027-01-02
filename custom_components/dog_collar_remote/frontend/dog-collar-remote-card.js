@@ -45,7 +45,7 @@
  * No build step and no external libraries: plain Web Components.
  */
 
-const CARD_VERSION = "3.2.0";
+const CARD_VERSION = "3.3.0";
 
 // Every command, in display order, with its look. A collar shows only the ones
 // its model has (the "modes" attribute).
@@ -121,6 +121,7 @@ class DogCollarRemoteCard extends HTMLElement {
     this._drag = null;          // {mode, level} while a dial's ring is dragged
     this._editing = null;       // {mode, commit()} while a dial's number is typed
     this._settings = false;     // showing the settings instead of the remote
+    this._pairing = false;      // ...and of those, the "Pair" screen
   }
 
   connectedCallback() {
@@ -239,6 +240,7 @@ class DogCollarRemoteCard extends HTMLElement {
     const tx = this._currentTx(txs);
     const sig = JSON.stringify([
       this._settings,
+      this._pairing,
       this._config.show_settings,
       this._isAdmin(),
       this._config.title,
@@ -281,13 +283,14 @@ class DogCollarRemoteCard extends HTMLElement {
 
     // Header
     const head = el("div", "head");
-    head.appendChild(el("h2", "title", this._settings && cur ? "Settings" : this._config.title));
+    head.appendChild(el("h2", "title", this._settings && cur ? (this._pairing ? `Pair ${cur.collar_name}` : "Settings") : this._config.title));
     wrap.appendChild(head);
     if (cur && this._isAdmin() && this._config.show_settings !== false) {
-      const gear = iconButton(this._settings ? ICONS.back : ICONS.gear, this._settings ? "Back to the remote" : "Settings");
+      const gear = iconButton(this._settings ? ICONS.back : ICONS.gear, this._pairing ? "Back to the settings" : this._settings ? "Back to the remote" : "Settings");
       gear.classList.add("gear");
       gear.addEventListener("click", () => {
-        this._settings = !this._settings;
+        if (this._pairing) this._pairing = false;
+        else this._settings = !this._settings;
         this._render();
         const again = this.shadowRoot.querySelector(".gear");
         if (again) again.focus();
@@ -308,7 +311,8 @@ class DogCollarRemoteCard extends HTMLElement {
     }
 
     if (this._settings) {
-      this._buildSettings(wrap, cur, tx);
+      if (this._pairing) this._buildPairing(wrap, cur, tx);
+      else this._buildSettings(wrap, cur, tx);
       return;
     }
 
@@ -863,6 +867,76 @@ class DogCollarRemoteCard extends HTMLElement {
     window.dispatchEvent(new CustomEvent("location-changed", { detail: { replace: false } }));
   }
 
+  /**
+   * Program a physical collar to the ID and channel this collar has here: how
+   * to get it into pairing mode, and a button that sends Vibrate.
+   */
+  _buildPairing(wrap, cur, tx) {
+    const box = el("section", "set");
+    box.appendChild(
+      el("p", "pair-text", `This programs a ${cur.remote_model} collar to remote ID ${cur.remote_id}, channel ${cur.channel}.`)
+    );
+    if (cur.pair_picture) {
+      // An animation of the steps (the steps below say the same in words).
+      const pic = el("img", "pair-pic");
+      pic.src = cur.pair_picture;
+      pic.alt = "Animation of the steps below";
+      pic.addEventListener("error", () => pic.remove());
+      box.appendChild(pic);
+    }
+    const list = el("ol", "pair-steps");
+    [
+      "Take the collar off the dog and keep it near the transmitter.",
+      ...cur.pair_steps,
+      "Press Pair. The collar vibrates when it has taken the new settings.",
+    ].forEach((t) => list.appendChild(el("li", "", t)));
+    box.appendChild(list);
+    const pair = el("button", "pair-btn", "Pair");
+    pair.type = "button";
+    const result = el("p", "pair-text", "");
+    result.setAttribute("role", "status");
+    pair.addEventListener("click", () => {
+      if (this.preview || pair.disabled) return;
+      if (this._hass.connected === false) {
+        this._showError({ message: "No connection to Home Assistant" });
+        return;
+      }
+      const data = { collar: cur.device_id };
+      if (tx) data.transmitter = tx.device_id;
+      pair.disabled = true;
+      pair.textContent = "Sending…";
+      result.textContent = "";
+      this._hass
+        .callService("dog_collar_remote", "pair", data)
+        .then(
+          () => (result.textContent = `Sent. Did the collar vibrate? Then it's done. If not: ${cur.pair_tip || "do the steps again."}`),
+          (e) => this._showError(e)
+        )
+        .then(() => {
+          pair.disabled = false;
+          pair.textContent = "Pair";
+        });
+    });
+    box.appendChild(pair);
+    box.appendChild(result);
+    wrap.appendChild(box);
+
+    const other = el("section", "set");
+    other.appendChild(
+      el("p", "pair-text", "For another channel, go back and change Channel first. For another remote ID, use Add, then Pair, on the integration page.")
+    );
+    const row = el("div", "set-links");
+    const go = el("button", "link", "Open the integration page");
+    go.type = "button";
+    go.addEventListener("click", () => this._go("/config/integrations/integration/dog_collar_remote"));
+    row.appendChild(go);
+    other.appendChild(row);
+    wrap.appendChild(other);
+    this._err = el("p", "err", this._errText);
+    this._err.setAttribute("role", "status");
+    wrap.appendChild(this._err);
+  }
+
   /** The collar, its virtual transmitter, and the physical transmitter. */
   _buildSettings(wrap, cur, tx) {
     const ents = cur.setting_entities || {};
@@ -961,6 +1035,18 @@ class DogCollarRemoteCard extends HTMLElement {
         })
       );
       field(c, "Channel", sel);
+    }
+
+    if (cur.pair_steps) {
+      const b = el("button", "link", "Pair this collar…");
+      b.type = "button";
+      b.addEventListener("click", () => {
+        this._pairing = true;
+        this._render();
+      });
+      const row = el("div", "set-links");
+      row.appendChild(b);
+      c.appendChild(row);
     }
 
     // ---- Its virtual transmitter
@@ -1262,6 +1348,15 @@ const STYLE = `
     display: flex; flex-direction: column; gap: 4px; padding: 14px 16px;
     border: 1px solid #3B4654; border-radius: 16px; background: #2B3440;
   }
+  .pair-text { margin: 0; font-size: 15px; line-height: 1.45; }
+  .pair-pic { display: block; width: 100%; aspect-ratio: 480 / 344; border-radius: 12px; margin: 10px 0; }
+  .pair-steps { margin: 8px 0; padding-left: 22px; font-size: 15px; line-height: 1.45; }
+  .pair-steps li { margin: 6px 0; }
+  .pair-btn {
+    min-height: 52px; margin: 6px 0; border: none; border-radius: 14px; background: #A78BFA;
+    color: #1E1B2E; font: inherit; font-size: 17px; font-weight: 700; cursor: pointer;
+  }
+  .pair-btn:disabled { opacity: 0.6; cursor: default; }
   .set-name { font-size: 17px; font-weight: 600; overflow-wrap: anywhere; }
   .set-fields { display: flex; flex-direction: column; }
   .field { display: flex; align-items: center; gap: 12px; min-height: 48px; }

@@ -13,10 +13,13 @@ The "Add device" button (async_step_user) opens a menu:
                          Adds the collar, and its virtual transmitter if new.
   Physical transmitter   pick an ESPHome device running our firmware
   Virtual transmitter    choose the model of the remote and type its remote ID.
-                         For models whose collars can be paired from Home
-                         Assistant the ID can be left empty: a new one is made
-                         up, and the collars are paired to it ("Pair collar").
-  Collar                 choose its virtual transmitter, channel, name, limits
+                         Left empty, a new ID is made up; collars can then be
+                         programmed to it.
+  Collar                 choose its virtual transmitter (or make a new one, with
+                         any ID), channel, name and limits; then, if you like,
+                         program a physical collar to it
+  Pair                   program a physical collar to a collar that is already
+                         set up, to its current ID and channel or to others
 
 With nothing set up yet it goes straight to the first physical transmitter, or,
 if the old "jugbow" integration is there, offers to move that over.
@@ -32,12 +35,19 @@ from __future__ import annotations
 
 import asyncio
 import secrets
+from dataclasses import dataclass, field
 from typing import Any
 
 import voluptuous as vol
-from homeassistant.config_entries import ConfigEntryState, ConfigFlow, ConfigFlowResult
+from homeassistant.config_entries import (
+    SOURCE_IMPORT,
+    ConfigEntryState,
+    ConfigFlow,
+    ConfigFlowResult,
+)
 from homeassistant.const import CONF_NAME
 from homeassistant.core import HomeAssistant, callback
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import selector
 
 from .const import (
@@ -68,7 +78,15 @@ from .const import (
     SHOCK_CEILING,
 )
 from .legacy import async_remove_legacy, legacy_items
-from .models import MODELS, RemoteModel, normalize_remote_id, offer_id
+from .models import (
+    MAX_CHANNEL,
+    MODELS,
+    RemoteModel,
+    normalize_remote_id,
+    offer_id,
+    pair_picture,
+    random_remote_id,
+)
 from .store import (
     add_items,
     async_remove_item_device,
@@ -194,6 +212,43 @@ def _name_and_limits_schema(channel: int, values: dict[str, Any] | None = None) 
     )
 
 
+# In the lists of virtual transmitters: "new:<model key>" = make a new one.
+_NEW = "new:"
+# Form fields that aren't stored.
+_COLLAR = "collar"
+_TRANSMITTER = "transmitter"
+
+
+@dataclass
+class _Target:
+    """The collar being programmed, and to what."""
+
+    collar: str                 # item ID
+    name: str
+    model: RemoteModel
+    remote: str                 # item ID of the virtual transmitter
+    remote_id: str
+    channel: int
+    transmitter: str | None = None            # item ID: the one that sends
+    reprogram: bool = False                   # change an existing collar afterwards
+    new_items: dict[str, Any] = field(default_factory=dict)   # to store then
+
+    def placeholders(self) -> dict[str, str]:
+        steps = ("Take the collar off the dog and keep it near the transmitter.", *self.model.pair_steps)
+        return {
+            "name": self.name,
+            "model": self.model.full_name,
+            "remote_id": self.remote_id,
+            "channel": str(self.channel),
+            # A Markdown picture: an animation of the steps below it.
+            "picture": f"![Animation of the steps below]({pair_picture(self.model)})",
+            "steps": "\n".join(f"{n}. {step}" for n, step in enumerate(steps, 1)),
+            "last_step": str(len(steps) + 1),
+            "tip": self.model.pair_tip,
+            "max": str(self.model.channels),
+        }
+
+
 class DogCollarRemoteConfigFlow(ConfigFlow, domain=DOMAIN):
     """Adds transmitters, remotes and collars."""
 
@@ -204,6 +259,7 @@ class DogCollarRemoteConfigFlow(ConfigFlow, domain=DOMAIN):
         # The remote that was heard: (model key, remote ID, channel), and where.
         self._heard: tuple[str, str, int] | None = None
         self._heard_by = ""
+        self._target: _Target | None = None         # the collar being programmed
         self._listen_task: asyncio.Task[tuple[str, str, int] | None] | None = None
 
     # ------------------------------------------------------------------------
@@ -264,7 +320,7 @@ class DogCollarRemoteConfigFlow(ConfigFlow, domain=DOMAIN):
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if group_entry(self.hass, GROUP_PHYSICAL) or group_entry(self.hass, GROUP_VIRTUAL):
             return self.async_show_menu(
-                step_id="user", menu_options=["learn", "collar", "remote", "transmitter"]
+                step_id="user", menu_options=["learn", "collar", "pair", "remote", "transmitter"]
             )
         if legacy_items(self.hass):
             return await self.async_step_move_over()
@@ -302,11 +358,9 @@ class DogCollarRemoteConfigFlow(ConfigFlow, domain=DOMAIN):
             typed = str(user_input.get(CONF_REMOTE_ID) or "").strip()
             if typed:
                 remote_id = normalize_remote_id(typed, model.id_digits)
-            elif model.can_pair:
-                # A remote of our own: the collars are then paired to it.
-                remote_id = f"{secrets.randbelow(16**model.id_digits - 1) + 1:0{model.id_digits}X}"
             else:
-                remote_id = None
+                # A remote that exists only here: collars are then programmed to it.
+                remote_id = random_remote_id(model)
             if remote_id is None:
                 errors[CONF_REMOTE_ID] = "invalid_remote_id"
             elif find_remote(self.hass, model.key, remote_id):
@@ -339,17 +393,104 @@ class DogCollarRemoteConfigFlow(ConfigFlow, domain=DOMAIN):
         return self.async_show_form(step_id="remote", data_schema=vol.Schema(schema), errors=errors)
 
     # ---- ...a collar -----------------------------------------------------------
-    async def async_step_collar(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
-        """A collar on an existing virtual transmitter."""
-        remotes = dict(
-            sorted(items(self.hass, KIND_REMOTES).items(), key=lambda kv: kv[1][CONF_NAME].lower())
-        )
-        if not remotes:
-            return self.async_abort(reason="no_remotes")
+    def _remote_field(
+        self, values: dict[str, Any], default: str | None, only: RemoteModel | None = None
+    ) -> dict:
+        """Choose a virtual transmitter, or a new one; `only` those of one model."""
+        options = [
+            selector.SelectOptionDict(value=i, label=f"{d[CONF_NAME]} · {d[CONF_REMOTE_ID]}")
+            for i, d in sorted(
+                items(self.hass, KIND_REMOTES).items(), key=lambda kv: kv[1][CONF_NAME].lower()
+            )
+            if only is None or d[CONF_MODEL] == only.key
+        ]
+        options += [
+            selector.SelectOptionDict(value=f"{_NEW}{m.key}", label=f"New: {m.full_name}")
+            for m in MODELS.values()
+            if only is None or m is only
+        ]
+        known = [o["value"] for o in options]
+        chosen = values.get(CONF_REMOTE, default)
+        return {
+            vol.Required(
+                CONF_REMOTE, default=chosen if chosen in known else known[0]
+            ): selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=options, mode=selector.SelectSelectorMode.DROPDOWN
+                )
+            ),
+            vol.Optional(
+                CONF_REMOTE_ID, description={"suggested_value": values.get(CONF_REMOTE_ID, "")}
+            ): selector.TextSelector(),
+        }
 
+    def _chosen_remote(
+        self, user_input: dict[str, Any], errors: dict[str, str]
+    ) -> tuple[str, dict[str, Any], dict[str, Any]] | None:
+        """What was chosen in _remote_field: (item ID, its data, what has to be stored).
+
+        The last one is empty if it exists already. None (and an error) if it can't be.
+        """
+        choice = user_input[CONF_REMOTE]
+        remotes = items(self.hass, KIND_REMOTES)
+        typed = str(user_input.get(CONF_REMOTE_ID) or "").strip()
+        if not choice.startswith(_NEW):
+            if choice not in remotes:
+                errors[CONF_REMOTE] = "remote_gone"
+                return None
+            if typed and typed.upper() != remotes[choice][CONF_REMOTE_ID]:
+                # An ID was typed, but "New: ..." wasn't chosen: don't ignore it.
+                errors[CONF_REMOTE_ID] = "id_only_for_new"
+                return None
+            return choice, remotes[choice], {}
+        model = MODELS[choice.removeprefix(_NEW)]
+        remote_id = normalize_remote_id(typed, model.id_digits) if typed else random_remote_id(model)
+        if remote_id is None:
+            errors[CONF_REMOTE_ID] = "invalid_remote_id"
+            return None
+        if same := find_remote(self.hass, model.key, remote_id):
+            return same, remotes[same], {}              # it was there already
+        data = {
+            CONF_NAME: remote_name(self.hass, model, remote_id),
+            CONF_MODEL: model.key,
+            CONF_REMOTE_ID: remote_id,
+        }
+        item_id = new_id()
+        return item_id, data, {KIND_REMOTES: {item_id: data}}
+
+    async def _async_store(self, new: dict[str, dict[str, Any]]) -> ConfigFlowResult | None:
+        """Put items into the virtual group and carry on with this dialog.
+
+        Returns a result only if that isn't possible. (The group itself can only
+        be made by a dialog that then ends, so that is done by another one.)
+        """
+        if group_entry(self.hass, GROUP_VIRTUAL) is None:
+            await self.hass.config_entries.flow.async_init(
+                DOMAIN, context={"source": SOURCE_IMPORT}, data={CONF_GROUP: GROUP_VIRTUAL}
+            )
+        entry = group_entry(self.hass, GROUP_VIRTUAL)
+        if entry is None or entry.disabled_by:
+            return self.async_abort(
+                reason="group_disabled",
+                description_placeholders={"group": GROUP_TITLES[GROUP_VIRTUAL]},
+            )
+        add_items(self.hass, entry, new)
+        return None
+
+    def _channel_field(self, default: int) -> dict:
+        return {
+            vol.Required(CONF_CHANNEL, default=default): selector.NumberSelector(
+                selector.NumberSelectorConfig(
+                    min=1, max=MAX_CHANNEL, step=1, mode=selector.NumberSelectorMode.BOX
+                )
+            )
+        }
+
+    async def async_step_collar(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """A collar filled in by hand, on an existing or a new virtual transmitter."""
         def free(item_id: str) -> int | None:
-            """Its first channel without a collar."""
-            model = MODELS.get(remotes[item_id][CONF_MODEL])
+            """Its first channel without a collar, of those its real remote has."""
+            model = MODELS.get(items(self.hass, KIND_REMOTES)[item_id][CONF_MODEL])
             for c in range(1, (model.channels if model else 1) + 1):
                 if not collar_on(self.hass, item_id, c):
                     return c
@@ -357,49 +498,194 @@ class DogCollarRemoteConfigFlow(ConfigFlow, domain=DOMAIN):
 
         errors: dict[str, str] = {}
         values = user_input or {}
-        chosen = values.get(CONF_REMOTE)
-        if chosen not in remotes:
-            # Suggest one that still has a free channel.
-            chosen = next((i for i in remotes if free(i)), next(iter(remotes)))
-        elif user_input is not None:
+        if user_input is not None and (chosen := self._chosen_remote(user_input, errors)):
+            remote_item, remote, new = chosen
             channel = int(user_input[CONF_CHANNEL])
-            remote = remotes[chosen]
-            model = MODELS.get(remote[CONF_MODEL])
-            if model is not None and channel > model.channels:
-                errors[CONF_CHANNEL] = "no_such_channel"
-            elif collar_on(self.hass, chosen, channel):
+            if collar_on(self.hass, remote_item, channel):
                 errors["base"] = "collar_in_use"
             else:
-                collar = _collar_data(user_input, chosen, channel)
-                if model is not None:
-                    self._close_offer(model, remote[CONF_REMOTE_ID], channel)
-                return await self._async_add(
-                    GROUP_VIRTUAL, {KIND_COLLARS: {new_id(): collar}}, collar[CONF_NAME]
+                collar = _collar_data(user_input, remote_item, channel)
+                collar_item = new_id()
+                if stop := await self._async_store({**new, KIND_COLLARS: {collar_item: collar}}):
+                    return stop
+                model = MODELS[remote[CONF_MODEL]]
+                self._close_offer(model, remote[CONF_REMOTE_ID], channel)
+                self._target = _Target(
+                    collar_item, collar[CONF_NAME], model, remote_item, remote[CONF_REMOTE_ID], channel
                 )
+                return await self.async_step_collar_added()
 
-        channels = max(m.channels for m in MODELS.values())
-        schema = {
-            vol.Required(CONF_NAME, default=values.get(CONF_NAME, "")): selector.TextSelector(),
-            vol.Required(CONF_REMOTE, default=chosen): selector.SelectSelector(
-                selector.SelectSelectorConfig(
-                    options=[
-                        selector.SelectOptionDict(
-                            value=i, label=f"{d[CONF_NAME]} · {d[CONF_REMOTE_ID]}"
+        # Suggest a virtual transmitter that still has a free channel.
+        suggest = next((i for i in items(self.hass, KIND_REMOTES) if free(i)), None)
+        schema = (
+            {vol.Required(CONF_NAME, default=values.get(CONF_NAME, "")): selector.TextSelector()}
+            | self._remote_field(values, suggest)
+            | self._channel_field(
+                int(values.get(CONF_CHANNEL) or (free(suggest) if suggest else None) or 1)
+            )
+            | _limits_schema(values)
+        )
+        return self.async_show_form(step_id="collar", data_schema=vol.Schema(schema), errors=errors)
+
+    async def async_step_collar_added(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """It's in the list. Program a physical collar to it now?"""
+        return self.async_show_menu(
+            step_id="collar_added",
+            menu_options=["pair_send", "collar_done"],
+            description_placeholders=self._target.placeholders(),
+        )
+
+    async def async_step_collar_done(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        return self.async_abort(
+            reason="added", description_placeholders={"name": self._target.name}
+        )
+
+    # ---- Programming ("pairing") a physical collar ------------------------------
+    async def async_step_pair(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
+        """Which of the collars that are set up?"""
+        collars = items(self.hass, KIND_COLLARS)
+        remotes = items(self.hass, KIND_REMOTES)
+        usable = {
+            i: c for i, c in collars.items()
+            if remotes.get(c[CONF_REMOTE], {}).get(CONF_MODEL) in MODELS
+        }
+        if not usable:
+            return self.async_abort(reason="no_collars")
+        if user_input is not None and user_input[_COLLAR] in usable:
+            item_id = user_input[_COLLAR]
+            collar = usable[item_id]
+            remote = remotes[collar[CONF_REMOTE]]
+            self._target = _Target(
+                item_id, collar[CONF_NAME], MODELS[remote[CONF_MODEL]],
+                collar[CONF_REMOTE], remote[CONF_REMOTE_ID], collar[CONF_CHANNEL],
+            )
+            return await self.async_step_pair_target()
+        options = [
+            selector.SelectOptionDict(
+                value=i, label=f"{c[CONF_NAME]} · {remotes[c[CONF_REMOTE]][CONF_NAME]}"
+            )
+            for i, c in sorted(usable.items(), key=lambda kv: kv[1][CONF_NAME].lower())
+        ]
+        return self.async_show_form(
+            step_id="pair",
+            data_schema=vol.Schema(
+                {
+                    vol.Required(_COLLAR, default=options[0]["value"]): selector.SelectSelector(
+                        selector.SelectSelectorConfig(
+                            options=options, mode=selector.SelectSelectorMode.LIST
                         )
-                        for i, d in remotes.items()
-                    ],
+                    )
+                }
+            ),
+        )
+
+    async def async_step_pair_target(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Program it to what: the same ID and channel (default), or others?"""
+        t = self._target
+        errors: dict[str, str] = {}
+        values = user_input or {}
+        if user_input is not None and (chosen := self._chosen_remote(user_input, errors)):
+            remote_item, remote, new = chosen
+            channel = int(user_input[CONF_CHANNEL])
+            if collar_on(self.hass, remote_item, channel, ignore=t.collar):
+                errors["base"] = "collar_in_use"
+            else:
+                # Stored only after the collar has confirmed it.
+                t.new_items = new
+                t.remote, t.remote_id, t.channel = remote_item, remote[CONF_REMOTE_ID], channel
+                t.reprogram = True
+                return await self.async_step_pair_send()
+        schema = self._remote_field(values, t.remote, t.model) | self._channel_field(
+            int(values.get(CONF_CHANNEL) or t.channel)
+        )
+        return self.async_show_form(
+            step_id="pair_target",
+            data_schema=vol.Schema(schema),
+            errors=errors,
+            description_placeholders=t.placeholders(),
+        )
+
+    async def async_step_pair_send(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """The instructions, with a "Pair" button that sends Vibrate."""
+        t = self._target
+        hub = self.hass.data.get(DOMAIN)
+        txs = {i: d[CONF_NAME] for i, d in items(self.hass, KIND_TRANSMITTERS).items()}
+        errors: dict[str, str] = {}
+        problem = ""
+        if user_input is not None and hub is not None:
+            t.transmitter = user_input.get(_TRANSMITTER, t.transmitter)
+            try:
+                await hub.async_send_pairing(
+                    t.model, t.remote_id, t.channel,
+                    t.transmitter if t.transmitter in hub.transmitters else None,
+                )
+            except HomeAssistantError as err:
+                errors["base"] = "not_sent"
+                problem = str(err)
+            else:
+                return await self.async_step_pair_result()
+        schema = {}
+        if len(txs) > 1:                                # which ESP32 is nearby?
+            schema[
+                vol.Required(
+                    _TRANSMITTER, default=t.transmitter if t.transmitter in txs else next(iter(txs))
+                )
+            ] = selector.SelectSelector(
+                selector.SelectSelectorConfig(
+                    options=[selector.SelectOptionDict(value=i, label=n) for i, n in txs.items()],
                     mode=selector.SelectSelectorMode.DROPDOWN,
                 )
-            ),
-            vol.Required(
-                CONF_CHANNEL, default=int(values.get(CONF_CHANNEL) or free(chosen) or 1)
-            ): selector.NumberSelector(
-                selector.NumberSelectorConfig(
-                    min=1, max=channels, step=1, mode=selector.NumberSelectorMode.BOX
-                )
-            ),
-        } | _limits_schema(values)
-        return self.async_show_form(step_id="collar", data_schema=vol.Schema(schema), errors=errors)
+            )
+        return self.async_show_form(
+            step_id="pair_send",
+            data_schema=vol.Schema(schema),
+            errors=errors,
+            description_placeholders={**t.placeholders(), "problem": problem},
+        )
+
+    async def async_step_pair_result(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """Only you can tell whether it worked."""
+        return self.async_show_menu(
+            step_id="pair_result",
+            menu_options=["pair_done", "pair_send", "pair_stop"],
+            description_placeholders=self._target.placeholders(),
+        )
+
+    async def async_step_pair_done(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        """It vibrated. From now on HA sends what the collar was programmed to."""
+        t = self._target
+        if t.reprogram:
+            hub = self.hass.data[DOMAIN]
+            if t.collar not in hub.collars:
+                return self.async_abort(reason="collar_gone")
+            if t.new_items and (stop := await self._async_store(t.new_items)):
+                return stop
+            try:
+                await hub.async_reprogram(hub.collars[t.collar], t.remote, t.channel)
+            except HomeAssistantError:                  # taken in another dialog meanwhile
+                return self.async_abort(reason="channel_taken")
+        return self.async_abort(reason="paired", description_placeholders=t.placeholders())
+
+    async def async_step_pair_stop(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        t = self._target
+        return self.async_abort(
+            reason="not_paired" if t.reprogram else "added_not_paired",
+            description_placeholders=t.placeholders(),
+        )
 
     # ---- ...by pressing its remote ("Auto-add from remote") --------------------
     async def async_step_learn(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
@@ -539,6 +825,8 @@ class DogCollarRemoteConfigFlow(ConfigFlow, domain=DOMAIN):
 
     async def async_step_import(self, import_data: dict[str, Any]) -> ConfigFlowResult:
         """The transmitters that were set aside get their own group."""
+        if import_data.get(CONF_GROUP) == GROUP_VIRTUAL:
+            return await self._async_add(GROUP_VIRTUAL, {}, "")     # (see _async_store)
         # The same ESP32 may have been added by hand meanwhile. Keep the old
         # item: its device and entity are the ones in use.
         again = {d.get(CONF_ESPHOME_ENTRY) for d in import_data[KIND_TRANSMITTERS].values()}

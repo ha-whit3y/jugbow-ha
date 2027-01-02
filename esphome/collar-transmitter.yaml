@@ -1,6 +1,6 @@
 # =============================================================================
 #  collar-transmitter.yaml — dog-collar transmitter for Home Assistant
-#  dog-collar-remote firmware v3.4.0
+#  dog-collar-remote firmware v3.5.0
 #
 #  Copy this file into the ESPHome Device Builder (or your ESPHome folder),
 #  pick YOUR RADIO on the one marked line below, and install.

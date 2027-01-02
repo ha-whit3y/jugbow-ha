@@ -1,5 +1,5 @@
 # =============================================================================
-#  esphome/dog-collar-remote/recorder-sx127x.yaml — dog-collar-remote v3.4.0
+#  esphome/dog-collar-remote/recorder-sx127x.yaml — dog-collar-remote v3.5.0
 #  OPTIONAL add-on for SX127x transmitters (e.g. Ra-02): records the signal of
 #  an UNKNOWN collar remote, so support for it can be written.
 #

@@ -1,5 +1,22 @@
 # Changelog
 
+## 3.3.0 — 2027-01-02
+
+With firmware 3.5.0.
+
+- **Program any supported collar from Home Assistant**, to any remote ID
+  (also a made-up one) and any channel from 1 to 15. Shows the steps to put
+  that model into pairing mode, and a **Pair** button that makes the collar
+  vibrate. In the Add menu (**Pair**), on the card (gear, **Pair this collar**),
+  and as the action `dog_collar_remote.pair`.
+- An **animation for each model** of how to get it into pairing mode, with the
+  button and light where they are on that collar.
+- Adding a collar by hand can make a new virtual transmitter in the same form,
+  and offers to program a physical collar right after.
+- A collar can be moved to another virtual transmitter; it keeps its name,
+  area, entities and settings.
+- Firmware: channels up to 15.
+
 ## 3.2.0 — 2027-01-01
 
 Includes 3.0.1 and 3.1.0, which were not released separately.

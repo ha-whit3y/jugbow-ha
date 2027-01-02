@@ -78,14 +78,15 @@ from .const import (
     FW_SEND,
     FW_STOP,
     FW_TRANSMIT,
+    GROUP_VIRTUAL,
     HEARD_SENSOR_NAME,
     KIND_COLLARS,
     KIND_REMOTES,
     KIND_TRANSMITTERS,
-    MODE_BEEP,
     MODE_SHOCK,
+    MODE_VIBRATE,
     MODES,
-    PAIR_SECONDS,
+    PAIR_CHECK_SECONDS,
     RADIO_SENSOR_NAME,
     SIGNAL_COLLAR_UPDATED,
     SIGNAL_REMOTE_UPDATED,
@@ -94,7 +95,7 @@ from .const import (
     SIGNAL_TRANSMITTER_UPDATED,
 )
 from .models import MODELS, RemoteModel, model_for_protocol, offer_id
-from .store import collar_on, find_remote, heard_collar, update_item
+from .store import collar_on, find_remote, group_entry, heard_collar, update_item
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -213,6 +214,7 @@ class Transmitter:
     heard_entity: str | None = None   # "Heard packet" (learn-mode feed)
     radio_entity: str | None = None   # "Radio" (firmware 3.0+: the chip name)
     esphome_device_id: str | None = None   # its device in the ESPHome integration
+    sent_entity: str | None = None    # its "Last sent" sensor
     radio_chip: str | None = None     # e.g. "SX127x", once the firmware reports it
     device_id: str | None = None      # its device in HA (set by __init__.py)
     online: bool = False              # its firmware entities are available
@@ -462,7 +464,8 @@ class Hub:
 
         # Did the radio really send it? (The same failure twice in a row is only
         # "reported" by HA, not "changed", so follow both.)
-        if sent := self._find_esphome_entity(tx, SENT_SENSOR_NAME, "last_sent"):
+        tx.sent_entity = self._find_esphome_entity(tx, SENT_SENSOR_NAME, "last_sent")
+        if sent := tx.sent_entity:
             @callback
             def _sent(event: Event[Any], tx: Transmitter = tx) -> None:
                 self._async_firmware_result(tx, event.data["new_state"])
@@ -666,24 +669,73 @@ class Hub:
             await self._async_call_fw(tx, FW_SEND, data)
 
     async def async_pair(self, item_id: str, transmitter_id: str | None = None) -> None:
-        """Program a collar that is in pairing mode to this collar's remote ID and channel.
-
-        Such a collar learns from the first command it hears, so a few seconds
-        of beeps are sent. Nothing stronger: the collar may be on a dog.
-        """
+        """Program a collar that is in pairing mode to this collar's remote ID and channel."""
         collar = self.get_collar(item_id)
-        if not collar.remote.model.can_pair:
-            raise ServiceValidationError(
-                f"{collar.remote.model.name} collars can't be paired from Home Assistant."
-            )
         tx = self.get_transmitter(transmitter_id)
         if collar.last_transmitter != tx.item_id:
             await self._async_end_hold(collar)       # another one is still repeating
         # (Recorded first: see async_press.)
         self._async_record_sent(collar, tx, "Pair", announce=False)
-        collar.holding = MODE_BEEP
-        await self._async_send(tx, collar, MODE_BEEP, 0, PAIR_SECONDS)
+        collar.holding = MODE_VIBRATE
+        await self.async_send_pairing(collar.remote.model, collar.remote_id, collar.channel, tx.item_id)
         self._async_announce(collar, tx, "Pair")
+
+    async def async_send_pairing(
+        self, model: RemoteModel, remote_id: str, channel: int, transmitter_id: str | None = None
+    ) -> None:
+        """Send what programs a collar in pairing mode: a few seconds of Vibrate.
+
+        The collar takes the remote ID and channel from the first packet and
+        vibrates on the rest, which is how you know that it worked. Never a
+        shock. The ID and channel needn't belong to a collar that is set up.
+
+        Raises if it couldn't be sent, also if the firmware says so afterwards.
+        """
+        tx = self.get_transmitter(transmitter_id)
+        target = Collar(
+            item_id="", name="", channel=channel, shock_enabled=False, max_shock=1, max_hold=0.0,
+            remote=Remote(item_id="", name="", model=model, remote_id=remote_id),
+        )
+        failed: list[str] = []
+
+        @callback
+        def _result(event: Event[Any]) -> None:
+            state = event.data["new_state"]
+            if state is not None and state.state.startswith(SENT_FAILED):
+                failed.append(state.state)
+
+        unsubs = []
+        if tx.sent_entity:
+            unsubs = [
+                async_track_state_change_event(self.hass, [tx.sent_entity], _result),
+                async_track_state_report_event(self.hass, [tx.sent_entity], _result),
+            ]
+        try:
+            await self._async_send(tx, target, MODE_VIBRATE, model.pair_level, model.pair_seconds)
+            await asyncio.sleep(PAIR_CHECK_SECONDS if unsubs else 0)
+        finally:
+            for unsub in unsubs:
+                unsub()
+        if failed:
+            raise HomeAssistantError(f"{tx.name}: {failed[0]}")
+
+    async def async_reprogram(self, collar: Collar, remote: str, channel: int) -> None:
+        """The physical collar was programmed to another remote ID or channel: follow it.
+
+        `remote`: item ID of the virtual transmitter, which must be stored already.
+        """
+        if remote == collar.remote.item_id:
+            if channel != collar.channel:
+                await self.async_set_channel(collar, channel)
+            return
+        if collar_on(self.hass, remote, channel, ignore=collar.item_id):
+            raise ServiceValidationError("Another collar is already on that channel.")
+        await self._async_end_hold(collar)
+        update_item(
+            self.hass, KIND_COLLARS, collar.item_id, **{CONF_REMOTE: remote, CONF_CHANNEL: channel}
+        )
+        # Its device moves under the other virtual transmitter (__init__.py).
+        self.hass.config_entries.async_schedule_reload(group_entry(self.hass, GROUP_VIRTUAL).entry_id)
 
     async def async_release(
         self, item_id: str | None = None, transmitter_id: str | None = None

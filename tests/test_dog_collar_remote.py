@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.core import HomeAssistant
@@ -305,10 +307,6 @@ async def test_add_remote_then_collar_by_hand(hass: HomeAssistant, esphome_entry
     await _setup(hass, [esphome_entry], {})
     await hass.config_entries.async_remove(_group(hass, "virtual").entry_id)     # as after a fresh start
     configure = hass.config_entries.flow.async_configure
-    # A collar needs a virtual transmitter first.
-    result = await _menu(hass, "collar")
-    assert result["type"] is FlowResultType.ABORT and result["reason"] == "no_remotes"
-
     result = await _menu(hass, "remote")
     result = await configure(result["flow_id"], {"model": "smartpet_ot9", "remote_id": "1A2B3C4"})
     assert result["errors"] == {"remote_id": "invalid_remote_id"}
@@ -325,9 +323,9 @@ async def test_add_remote_then_collar_by_hand(hass: HomeAssistant, esphome_entry
     collar = {"name": "Rex", "remote": rid, "channel": 1,
               "shock_enabled": False, "max_shock": 30, "max_hold": 8}
     result = await _menu(hass, "collar")
-    result = await configure(result["flow_id"], {**collar, "channel": 3})
-    assert result["errors"] == {"channel": "no_such_channel"}             # an OT9 has two
     result = await configure(result["flow_id"], collar)
+    assert result["step_id"] == "collar_added"                  # program one now?
+    result = await configure(result["flow_id"], {"next_step_id": "collar_done"})
     assert result["reason"] == "added" and result["description_placeholders"]["name"] == "Rex"
     await hass.async_block_till_done()
     assert hass.states.get("number.rex_beep_level") is not None
@@ -552,7 +550,7 @@ async def test_blackdog(hass: HomeAssistant, esphome_entry, fw_calls) -> None:
     attrs = hass.states.get("sensor.rex_last_command").attributes
     assert attrs["modes"] == ["beep", "vibrate", "light", "shock"]
     assert attrs["level_max"] == {"beep": 8, "vibrate": 16, "shock": 20}
-    assert hass.states.get("button.rex_pair_collar") is None
+    assert hass.states.get("button.rex_pair_collar") is not None
     rex = _device(hass, "Rex")
     await hass.services.async_call(DOMAIN, "press", {"collar": rex.id, "mode": "shock", "level": 99}, blocking=True)
     assert fw_calls[-1] == ("transmit", {"protocol": "smartpet", "remote_id": "1A2B3C4D5E", "channel": 2,
@@ -560,17 +558,16 @@ async def test_blackdog(hass: HomeAssistant, esphome_entry, fw_calls) -> None:
 
 
 async def test_pair_button(hass: HomeAssistant, esphome_entry, fw_calls) -> None:
-    """Pairing only ever beeps, whatever the dials say."""
+    """Pairing sends Vibrate, at its own level, whatever the dials and limits say."""
     await _setup_slopehill(hass, esphome_entry)
-    await hass.services.async_call("button", "press", {"entity_id": "button.rex_pair_collar"}, blocking=True)
-    assert fw_calls == [("transmit", {"protocol": "caixianlin", "remote_id": "1A2B", "channel": 2,
-                                      "mode": "beep", "level": 0, "hold_seconds": 4.0})]
-
-
-async def test_no_pair_button_for_dt61(hass: HomeAssistant, esphome_entry, fw_calls) -> None:
-    await _setup(hass, [esphome_entry], {"Rex": COLLAR_DATA})
-    assert hass.states.get("button.rex_pair_collar") is None
-    assert hass.states.get("button.rex_light") is None
+    await _call(hass, "button", "press", entity_id="button.rex_pair_collar")
+    sent = ("transmit", {"protocol": "caixianlin", "remote_id": "1A2B", "channel": 2,
+                         "mode": "vibrate", "level": 50, "hold_seconds": 3.0})
+    assert fw_calls == [sent]
+    await _call(hass, DOMAIN, "pair", collar=_device(hass, "Rex").id)          # the card's way
+    assert fw_calls == [sent, sent]
+    attrs = hass.states.get("sensor.rex_last_command").attributes
+    assert len(attrs["pair_steps"]) == 2 and attrs["pair_tip"]
 
 
 async def test_old_firmware_says_so(hass: HomeAssistant, esphome_entry, fw_calls) -> None:
@@ -587,7 +584,7 @@ async def test_new_remote_without_id(hass: HomeAssistant, esphome_entry, fw_call
     await _setup(hass, [esphome_entry], {})
     configure = hass.config_entries.flow.async_configure
     result = await _menu(hass, "remote")
-    result = await configure(result["flow_id"], {"model": "dt612"})
+    result = await configure(result["flow_id"], {"model": "dt612", "remote_id": "00000000"})
     assert result["errors"] == {"remote_id": "invalid_remote_id"}
     result = await configure(result["flow_id"], {"model": "caixianlin880", "remote_id": "1A2B3C4D"})
     assert result["errors"] == {"remote_id": "invalid_remote_id"}
@@ -795,3 +792,129 @@ async def test_cannot_listen_while_offline(hass: HomeAssistant, esphome_entry, f
     await _setup(hass, [esphome_entry], {})
     hass.states.async_set("sensor.collar_transmitter_heard_packet", "unavailable")
     assert (await _menu(hass, "learn"))["reason"] == "cannot_hear"
+
+
+# =============================================================================
+#  Programming ("pairing") collars
+# =============================================================================
+LIMITS = {"shock_enabled": False, "max_shock": 30, "max_hold": 8}
+
+
+@pytest.mark.parametrize("model", ["dt612", "caixianlin880", "smartpet_ot9"])
+async def test_manual_collar_from_nothing(hass: HomeAssistant, esphome_entry, fw_calls, model) -> None:
+    """A made-up remote, a channel no remote has, and a physical collar programmed to them."""
+    await _setup(hass, [esphome_entry], {})
+    await hass.config_entries.async_remove(_group(hass, "virtual").entry_id)     # not even the group
+    configure = hass.config_entries.flow.async_configure
+    result = await _menu(hass, "collar")
+    result = await configure(
+        result["flow_id"], {"name": "Rex", "remote": f"new:{model}", "channel": 9, **LIMITS}
+    )
+    assert result["step_id"] == "collar_added"
+    await hass.async_block_till_done()
+    data = _group(hass, "virtual").data                         # stored already
+    (remote,) = data["remotes"].values()
+    (collar,) = data["collars"].values()
+    assert collar["channel"] == 9 and remote["model"] == model
+    result = await configure(result["flow_id"], {"next_step_id": "pair_send"})
+    assert result["type"] is FlowResultType.FORM and not fw_calls           # first the steps
+    assert "power button" in result["description_placeholders"]["steps"]
+    picture = result["description_placeholders"]["picture"]
+    assert f"/dog_collar_remote_static/pair-{model}.svg?" in picture
+    svg = Path("custom_components/dog_collar_remote/frontend") / f"pair-{model}.svg"
+    assert svg.read_text().startswith("<svg")
+    result = await configure(result["flow_id"], {})                          # "Pair"
+    assert result["step_id"] == "pair_result"
+    ((action, sent),) = fw_calls
+    assert action == ("send" if model == "dt612" else "transmit")
+    assert (sent["remote_id"], sent["channel"], sent["mode"]) == (remote["remote_id"], 9, "vibrate")
+    result = await configure(result["flow_id"], {"next_step_id": "pair_send"})       # show it again
+    result = await configure(result["flow_id"], {})
+    assert len(fw_calls) == 2
+    result = await configure(result["flow_id"], {"next_step_id": "pair_done"})
+    assert result["reason"] == "paired"
+    await _call(hass, DOMAIN, "press", collar=_device(hass, "Rex").id, mode="beep")
+    assert fw_calls[-1][1]["channel"] == 9
+
+
+async def _reprogram(hass: HomeAssistant, collar: str, target: dict, finish: str):
+    configure = hass.config_entries.flow.async_configure
+    result = await _menu(hass, "pair")
+    result = await configure(result["flow_id"], {"collar": f"collar-{collar}"})
+    assert result["step_id"] == "pair_target"
+    result = await configure(result["flow_id"], target)
+    if result.get("errors"):
+        return result
+    result = await configure(result["flow_id"], {})
+    result = await configure(result["flow_id"], {"next_step_id": finish})
+    await hass.async_block_till_done()
+    return result
+
+
+async def test_reprogram_channel(hass: HomeAssistant, esphome_entry, fw_calls) -> None:
+    virtual = await _setup(hass, [esphome_entry], {"Rex": COLLAR_DATA, "Bella": {**COLLAR_DATA, "channel": 2}})
+    target = {"remote": "remote-1A2B3C4D", "channel": 2}
+    assert (await _reprogram(hass, "Rex", target, ""))["errors"] == {"base": "collar_in_use"}
+    # It didn't vibrate: nothing is changed here.
+    target["channel"] = 15
+    assert (await _reprogram(hass, "Rex", target, "pair_stop"))["reason"] == "not_paired"
+    assert fw_calls[-1][1]["channel"] == 15
+    assert virtual.data["collars"]["collar-Rex"]["channel"] == 1
+    assert (await _reprogram(hass, "Rex", target, "pair_done"))["reason"] == "paired"
+    assert virtual.data["collars"]["collar-Rex"]["channel"] == 15
+    assert hass.states.get("select.rex_channel").state == "15"
+
+
+async def test_reprogram_to_new_remote(hass: HomeAssistant, esphome_entry, fw_calls) -> None:
+    """The collar moves under the new virtual transmitter, and stays the same collar."""
+    virtual = await _setup(hass, [esphome_entry], {"Rex": COLLAR_DATA, "Bella": {**COLLAR_DATA, "channel": 2}})
+    dev_reg, ent_reg = dr.async_get(hass), er.async_get(hass)
+    from homeassistant.helpers import area_registry as ar
+    from homeassistant.helpers import label_registry as lr
+
+    area = ar.async_get(hass).async_create("Yard").id
+    label = lr.async_get(hass).async_create("Dogs").label_id
+    old = _device(hass, "Rex")
+    dev_reg.async_update_child_device(old.id, name_by_user="Max", area_id=area, labels={label})
+    ent_reg.async_update_entity("number.rex_beep_level", new_entity_id="number.my_beep", name="Peep")
+    await _call(hass, "number", "set_value", entity_id="number.rex_vibrate_level", value=7)
+    await hass.async_block_till_done()
+
+    target = {"remote": "remote-1A2B3C4D", "remote_id": "AABBCCDD", "channel": 1}
+    # An ID without choosing "New" isn't silently ignored.
+    assert (await _reprogram(hass, "Rex", target, ""))["errors"] == {"remote_id": "id_only_for_new"}
+    target["remote"] = "new:dt612"
+    result = await _reprogram(hass, "Rex", target, "pair_stop")
+    assert result["reason"] == "not_paired" and len(virtual.data["remotes"]) == 1     # not stored
+    result = await _reprogram(hass, "Rex", target, "pair_done")
+    assert result["reason"] == "paired"
+
+    rid = next(i for i, d in virtual.data["remotes"].items() if d["remote_id"] == "AABBCCDD")
+    assert virtual.data["collars"]["collar-Rex"]["remote"] == rid
+    new = _device(hass, "Max")
+    parent = dev_reg.async_get(new.parent_device_id)
+    assert (DOMAIN, rid) in parent.identifiers
+    assert (new.id, new.area_id, new.labels) == (old.id, area, {label})
+    beep = ent_reg.async_get("number.my_beep")
+    assert beep.name == "Peep" and beep.device_id == new.id
+    assert hass.states.get("number.rex_vibrate_level").state == "7"
+    await _call(hass, DOMAIN, "press", collar=new.id, mode="beep")
+    assert fw_calls[-1][1]["remote_id"] == "AABBCCDD"
+
+
+async def test_pair_failure_is_shown(hass: HomeAssistant, esphome_entry, esphome_entry2, fw_calls, fw_calls2) -> None:
+    await _setup(hass, [esphome_entry, esphome_entry2], {"Rex": COLLAR_DATA})
+    configure = hass.config_entries.flow.async_configure
+    result = await _menu(hass, "pair")
+    result = await configure(result["flow_id"], {"collar": "collar-Rex"})
+    result = await configure(result["flow_id"], {"remote": "remote-1A2B3C4D", "channel": 1})
+
+    async def refuse(call) -> None:                    # e.g. older firmware
+        hass.states.async_set("sensor.collar_transmitter_last_sent", "Refused: channel must be 1-8")
+
+    hass.services.async_register("esphome", "collar_transmitter_send", refuse)
+    result = await configure(result["flow_id"], {"transmitter": "tx-collar_transmitter"})
+    assert result["errors"] == {"base": "not_sent"}
+    assert "Refused" in result["description_placeholders"]["problem"]
+    result = await configure(result["flow_id"], {"transmitter": "tx-collar_kitchen"})     # the other one
+    assert result["step_id"] == "pair_result" and fw_calls2

@@ -1,5 +1,5 @@
 # =============================================================================
-#  esphome/dog-collar-remote/core.yaml — dog-collar-remote firmware v3.4.0, shared core
+#  esphome/dog-collar-remote/core.yaml — dog-collar-remote firmware v3.5.0, shared core
 #
 #  Everything that is the same whichever radio chip you use:
 #    - the Home Assistant API actions the integration calls (send / release /
@@ -106,7 +106,7 @@ esphome:
   friendly_name: ${friendly_name}
   project:
     name: "ha-whit3y.dog-collar-remote"
-    version: "3.4.0"
+    version: "3.5.0"
   on_boot:
     # ---- Radio boot check ---------------------------------------------------
     # Runs BEFORE the SPI bus and the radio component start (they are at
@@ -446,10 +446,11 @@ script:
             return;
           }
 
-          // ---- 2. Channel (only 1 and 2 seen so far; allow up to 8)
-          if (ch < 1 || ch > 8) {
+          // ---- 2. Channel. The remotes have up to 3; a collar that was paired
+          //         from Home Assistant may be on a higher one.
+          if (ch < 1 || ch > 15) {
             ESP_LOGW("collar", "Refused: channel %d out of range", (int) ch);
-            id(last_sent).publish_state("Refused: channel must be 1-8");
+            id(last_sent).publish_state("Refused: channel must be 1-15");
             return;
           }
 
@@ -601,7 +602,7 @@ script:
             if (rid.size() != 10 || rid.find_first_not_of("0123456789abcdefABCDEF") != std::string::npos)
               return refuse("remote ID must be 10 hex digits");
             for (int i = 0; i < 5; i++) id5[i] = (uint8_t) strtoul(rid.substr(i * 2, 2).c_str(), nullptr, 16);
-            if (ch < 1 || ch > 3) return refuse("channel must be 1-3");
+            if (ch < 1 || ch > 15) return refuse("channel must be 1-15");
             uint8_t cmd = stop || word == "beep" ? 4 : word == "vibrate" ? 1 : word == "shock" ? 3 : word == "light" ? 5 : 0;
             if (cmd == 0) return refuse("unknown mode '" + mode_name + "'");
             if (cmd == 3 && (lvl < 1 || lvl > 99)) return refuse("shock level must be 1-99");
@@ -649,7 +650,7 @@ script:
             return refuse("remote ID must be 4 hex digits");
           unsigned long rem = strtoul(rid.c_str(), nullptr, 16);
           // ---- 2. Channel
-          if (ch < 1 || ch > 3) return refuse("channel must be 1-3");
+          if (ch < 1 || ch > 15) return refuse("channel must be 1-15");
 
           // ---- 3. Command and level (the integration has already applied the
           //         collar's own limits; this is the safety net)
