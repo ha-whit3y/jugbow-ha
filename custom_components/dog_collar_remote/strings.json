@@ -130,7 +130,7 @@
       },
       "pair_send": {
         "title": "Pair {name}",
-        "description": "Programs a {model} collar to remote ID **{remote_id}**, channel **{channel}**.\n\n{steps}\n{last_step}. Select **Pair** below. **The collar vibrates** when it has taken the new settings.\n\n{tip}",
+        "description": "Programs a {model} collar to remote ID **{remote_id}**, channel **{channel}**.\n\n{picture}\n\n{steps}\n{last_step}. Select **Pair** below. **The collar vibrates** when it has taken the new settings.\n\n{tip}",
         "data": {
           "transmitter": "Send through"
         },

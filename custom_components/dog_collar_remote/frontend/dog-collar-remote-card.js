@@ -876,6 +876,14 @@ class DogCollarRemoteCard extends HTMLElement {
     box.appendChild(
       el("p", "pair-text", `This programs a ${cur.remote_model} collar to remote ID ${cur.remote_id}, channel ${cur.channel}.`)
     );
+    if (cur.pair_picture) {
+      // An animation of the steps (the steps below say the same in words).
+      const pic = el("img", "pair-pic");
+      pic.src = cur.pair_picture;
+      pic.alt = "Animation of the steps below";
+      pic.addEventListener("error", () => pic.remove());
+      box.appendChild(pic);
+    }
     const list = el("ol", "pair-steps");
     [
       "Take the collar off the dog and keep it near the transmitter.",
@@ -1341,6 +1349,7 @@ const STYLE = `
     border: 1px solid #3B4654; border-radius: 16px; background: #2B3440;
   }
   .pair-text { margin: 0; font-size: 15px; line-height: 1.45; }
+  .pair-pic { display: block; width: 100%; aspect-ratio: 480 / 344; border-radius: 12px; margin: 10px 0; }
   .pair-steps { margin: 8px 0; padding-left: 22px; font-size: 15px; line-height: 1.45; }
   .pair-steps li { margin: 6px 0; }
   .pair-btn {

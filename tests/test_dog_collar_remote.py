@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 from homeassistant.config_entries import SOURCE_USER
 from homeassistant.core import HomeAssistant
@@ -817,6 +819,10 @@ async def test_manual_collar_from_nothing(hass: HomeAssistant, esphome_entry, fw
     result = await configure(result["flow_id"], {"next_step_id": "pair_send"})
     assert result["type"] is FlowResultType.FORM and not fw_calls           # first the steps
     assert "power button" in result["description_placeholders"]["steps"]
+    picture = result["description_placeholders"]["picture"]
+    assert f"/dog_collar_remote_static/pair-{model}.svg?" in picture
+    svg = Path("custom_components/dog_collar_remote/frontend") / f"pair-{model}.svg"
+    assert svg.read_text().startswith("<svg")
     result = await configure(result["flow_id"], {})                          # "Pair"
     assert result["step_id"] == "pair_result"
     ((action, sent),) = fw_calls

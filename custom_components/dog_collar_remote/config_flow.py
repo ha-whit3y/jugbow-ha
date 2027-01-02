@@ -84,6 +84,7 @@ from .models import (
     RemoteModel,
     normalize_remote_id,
     offer_id,
+    pair_picture,
     random_remote_id,
 )
 from .store import (
@@ -239,6 +240,8 @@ class _Target:
             "model": self.model.full_name,
             "remote_id": self.remote_id,
             "channel": str(self.channel),
+            # A Markdown picture: an animation of the steps below it.
+            "picture": f"![Animation of the steps below]({pair_picture(self.model)})",
             "steps": "\n".join(f"{n}. {step}" for n, step in enumerate(steps, 1)),
             "last_step": str(len(steps) + 1),
             "tip": self.model.pair_tip,

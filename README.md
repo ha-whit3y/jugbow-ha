@@ -231,13 +231,13 @@ remote has.
 * **From the card**: the gear, then **Pair this collar**. This uses the
   collar's current settings.
 
-Each shows the steps for that model and a **Pair** button, which sends Vibrate
+Each shows an animation and the steps for that model, and a **Pair** button, which sends Vibrate
 for a few seconds. The collar vibrates when it has taken the new settings.
 
 | Collar | Pairing mode |
 |---|---|
 | DT-61(2/3) | Hold the power button 3 seconds (off), then 6 seconds, until the green light blinks quickly. If it won't, plug in the charger first |
-| SLOPEHILL 880 | Turn it on, then hold the power button 2-3 seconds, until it beeps and flashes quickly |
+| SLOPEHILL 880 | Press the power button once (on), then hold the power button 2-3 seconds, until it beeps and flashes quickly |
 | BLACKDOG OT9 | Turn it on (hold 2 seconds), then press the power button 3 times: a beep and a solid green light |
 
 Channels up to 15 can be chosen. Above what the remote has (3, or 2 for the

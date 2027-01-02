@@ -56,6 +56,7 @@ from .const import (
     KIND_REMOTES,
     KIND_TRANSMITTERS,
     MODES,
+    STATIC_URL,
     SERVICE_PAIR,
     SERVICE_PRESS,
     SERVICE_RELEASE,
@@ -85,7 +86,7 @@ type DogCollarRemoteConfigEntry = ConfigEntry[Hub]
 
 # Where the card's JavaScript is served from. The ?v= suffix changes with each
 # release so browsers fetch the new card instead of a cached old one.
-CARD_URL_BASE = f"/{DOMAIN}_static"
+CARD_URL_BASE = STATIC_URL
 CARD_FILE = "dog-collar-remote-card.js"
 CARD_URL = f"{CARD_URL_BASE}/{CARD_FILE}?v={VERSION}"
 

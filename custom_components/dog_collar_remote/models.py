@@ -16,7 +16,7 @@ from __future__ import annotations
 import secrets
 from dataclasses import dataclass
 
-from .const import MODE_BEEP, MODE_LIGHT, MODE_SHOCK, MODE_VIBRATE
+from .const import MODE_BEEP, MODE_LIGHT, MODE_SHOCK, MODE_VIBRATE, STATIC_URL, VERSION
 
 
 @dataclass(frozen=True)
@@ -36,6 +36,8 @@ class RemoteModel:
     # So Home Assistant can program it to any ID, also a made-up one.
     pair_steps: tuple[str, ...] = ()   # how to get the collar into pairing mode
     pair_tip: str = ""                 # what to try if it doesn't work
+    # (the animation of these steps is frontend/pair-<key>.svg, drawn by
+    #  tools/make_pair_svgs.py)
     pair_level: int = 8                # vibrate level that is sent for pairing
     pair_seconds: float = 3.0          # and for how long
 
@@ -81,7 +83,7 @@ DT61 = RemoteModel(
     levels={MODE_BEEP: 8, MODE_VIBRATE: 16, MODE_SHOCK: 99},
     # From Jugbow's manual and its Amazon page.
     pair_steps=(
-        "Turn the collar off: hold its power button for 3 seconds (the light goes red).",
+        "Turn the collar off: hold the power button on its side for 3 seconds (the light goes red).",
         "Hold the power button again, for 6 seconds, until the green light blinks quickly.",
     ),
     pair_tip="If the green light won't blink quickly, plug the collar into its charger and do the steps again.",
@@ -101,8 +103,8 @@ SLOPEHILL880 = RemoteModel(
     id_digits=4,
     # From the SLOPEHILL and OpenShock instructions; tested.
     pair_steps=(
-        "Turn the collar on.",
-        "Hold its power button for 2 to 3 seconds, until it beeps and the light flashes quickly. "
+        "Turn the collar on: press its power button once. It is on the back, between the prongs.",
+        "Hold the power button for 2 to 3 seconds, until it beeps and the light flashes quickly. "
         "You then have 10 seconds.",
     ),
     pair_tip="If the light stopped flashing quickly, the 10 seconds were over: do the steps again.",
@@ -120,7 +122,8 @@ OT9 = RemoteModel(
     id_digits=10,
     # From the manual in the FCC filing 2AYAF-OT9.
     pair_steps=(
-        "Turn the collar on: hold its power button for 2 seconds.",
+        "Turn the collar on: hold its power button for 2 seconds. It is on the back, above a prong. "
+        "The collar beeps and vibrates.",
         "Press the power button 3 times. The collar beeps and the light turns solid green. "
         "You then have 10 seconds.",
     ),
@@ -133,6 +136,11 @@ OT9 = RemoteModel(
 MAX_CHANNEL = 15
 
 MODELS: dict[str, RemoteModel] = {m.key: m for m in (DT61, SLOPEHILL880, OT9)}
+
+
+def pair_picture(model: RemoteModel) -> str:
+    """URL of the animation that shows how to get this model into pairing mode."""
+    return f"{STATIC_URL}/pair-{model.key}.svg?v={VERSION}"
 
 
 def model_for_protocol(protocol: str) -> RemoteModel | None:

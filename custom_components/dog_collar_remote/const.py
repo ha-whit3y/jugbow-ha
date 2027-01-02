@@ -14,6 +14,9 @@ from typing import Final
 DOMAIN: Final = "dog_collar_remote" # folder name, service prefix, entity platform
 VERSION: Final = "3.3.0"            # keep in step with manifest.json
 
+# Where Home Assistant serves the files in frontend/ (card, pairing animations).
+STATIC_URL = f"/{DOMAIN}_static"
+
 # The integration has up to two config entries, which Home Assistant shows as two
 # groups on the integration page:
 #   physical   PHYSICAL transmitters: our ESP32 + radio boards
